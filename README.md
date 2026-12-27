@@ -41,3 +41,17 @@ To publish a new version:
 | aarch64 | shinchiro/mpv-winbuild-cmake `20260531` | `13a3e3a` | `64ad76064c4ca26377334746f2897570cea9ad0426a8782d130b2f0485f68fdd` |
 
 > Note: The originally intended `mpv-dev-x86_64-20260706-git-c8c7d91a8e` (zhongfly build) could not be located online because zhongfly only retains releases for ~30 days. The 2026-05-31 shinchiro build is used as the initial version while keeping the same archive layout and is verified to work with FlyNarwhal's full libmpv setup.
+
+## macOS arm64 libmpv (libplacebo OpenGL / gpu-next) pipeline
+
+A separate, version-pinned pipeline for building a macOS **arm64** libmpv
+with libplacebo OpenGL (gpu-next render API, mpv commit containing PR #18845)
+lives in [`macos-gpu-next/`](./macos-gpu-next). It is independent from the
+Windows archives above; see
+[`macos-gpu-next/README.md`](./macos-gpu-next/README.md) for commands, pins,
+manifest fields and rollback/clean-build notes.
+
+```sh
+macos-gpu-next/scripts/build-macos-gpu-next.sh
+```
+
