@@ -29,6 +29,7 @@ let
     cd $out
     patch -p1 < ${upstreamPatches}/mpv-fix-missing-objc.patch
     patch -p1 < ${../patches}/mpv-clipboard-mac-no-swift.patch
+    patch -p1 < ${../patches}/mpv-gpu-next-sync-osd-upload.patch
     chmod -R u+w $out
     # let the downstream meson build copy the tree into a writable work dir
     chmod -R a+rX $out

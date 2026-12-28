@@ -21,6 +21,9 @@ if !versionOk then
   throw "libplacebo version mismatch: nixpkgs provides ${base.version}, versions.libplaceboVersion is ${versions.libplaceboVersion}"
 else
   base.overrideAttrs (oldAttrs: {
+    patches = (oldAttrs.patches or [ ]) ++ [
+      ../patches/libplacebo-macos-rect-texturesize.patch
+    ];
     mesonFlags = oldAttrs.mesonFlags ++ [
       (lib.mesonEnable "opengl" true)
       (lib.mesonEnable "shaderc" true)
