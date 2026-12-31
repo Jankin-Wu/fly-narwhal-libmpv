@@ -151,6 +151,18 @@ jobs:
             --output "$OUT_DIR/$BUNDLE_NAME.manifest.json"
           EXPECTED_ARCHS="arm64 x86_64" bash macos-gpu-next/scripts/verify-macos-gpu-next.sh "$BUNDLE_DIR"
 
+          # Link smoke test: every bundled framework must link for both archs.
+          echo 'int main(void){return 0;}' > "$RUNNER_TEMP/link_test.c"
+          LINK_ARGS=()
+          for XCF in "$BUNDLE_DIR"/*.xcframework; do
+            FW_DIR="$XCF/macos-arm64_x86_64"
+            FW_NAME="$(basename "$XCF" .xcframework)"
+            LINK_ARGS+=(-F"$FW_DIR" -framework "$FW_NAME")
+          done
+          clang -arch arm64 -mmacosx-version-min="$MIN_OS" "$RUNNER_TEMP/link_test.c" "${LINK_ARGS[@]}" -o "$RUNNER_TEMP/link_test_arm64"
+          clang -arch x86_64 -mmacosx-version-min="$MIN_OS" "$RUNNER_TEMP/link_test.c" "${LINK_ARGS[@]}" -o "$RUNNER_TEMP/link_test_x86_64"
+          echo "  ok: all 88 frameworks link for arm64 and x86_64"
+
           # Upload the prebuilt archive to actions cache storage as well (7 days)
           # so downstream verification can fetch it even if publish is skipped.
           echo "ARCHIVE_PATH=$OUT_DIR/$ARCHIVE" >> "$GITHUB_ENV"

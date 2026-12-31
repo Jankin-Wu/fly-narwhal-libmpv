@@ -18,9 +18,61 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import struct
 
 SLICE_DIR = "macos-arm64_x86_64"
 
+
+
+def fix_chained_fixups_seg_count(path):
+    """Sync dyld_chained_fixups_header.seg_count with actual LC_SEGMENT_64 count.
+
+    Nix's cctools/install_name_tool occasionally drops an empty __DATA segment
+    without decrementing seg_count, which Xcode's ld rejects with
+    'chained fixups, seg_count exceeds number of segments'. Extra entries are
+    trailing zero offsets, so truncating seg_count is safe. Run before codesign.
+    """
+    data = bytearray(open(path, "rb").read())
+    magic_be = struct.unpack_from(">I", data, 0)[0]
+    if magic_be in (0xCAFEBABE, 0xCAFEBABF):
+        nfat = struct.unpack_from(">I", data, 4)[0]
+        slices = []
+        for i in range(nfat):
+            base, size = (8 + i * 20, None)
+            if magic_be == 0xCAFEBABF:
+                off, size = struct.unpack_from(">QQ", data, 8 + i * 32 + 8)
+            else:
+                off, size = struct.unpack_from(">II", data, 8 + i * 20 + 8)
+            slices.append((off, size))
+    else:
+        slices = [(0, len(data))]
+
+    changed = False
+    for off, size in slices:
+        ncmds = struct.unpack_from("<I", data, off + 16)[0]
+        p = off + 32
+        seg_count = 0
+        fixups_off = None
+        for _ in range(ncmds):
+            cmd, csz = struct.unpack_from("<II", data, p)
+            if cmd == 0x19:  # LC_SEGMENT_64
+                seg_count += 1
+            elif (cmd & 0xFFFF) == 0x34:  # LC_DYLD_CHAINED_FIXUPS
+                fixups_off = struct.unpack_from("<I", data, p + 8)[0]
+            p += csz
+        if fixups_off is None:
+            continue
+        fbase = off + fixups_off
+        starts_off = struct.unpack_from("<I", data, fbase + 4)[0]
+        sc_pos = fbase + starts_off
+        old = struct.unpack_from("<I", data, sc_pos)[0]
+        if old != seg_count:
+            struct.pack_into("<I", data, sc_pos, seg_count)
+            print(f"  fixed chained fixups seg_count {old}->{seg_count} in {os.path.basename(path)} (slice @{off})")
+            changed = True
+    if changed:
+        with open(path, "wb") as f:
+            f.write(data)
 
 def run(cmd):
     subprocess.run(cmd, check=True)
@@ -64,6 +116,7 @@ def main():
         dst_bin = os.path.join(out_xcf, SLICE_DIR, arm_bin_rel)
 
         run(["lipo", "-create", arm_bin, x86_bin, "-output", dst_bin])
+        fix_chained_fixups_seg_count(dst_bin)
         run(["codesign", "--force", "--sign", "-", "--preserve-metadata=identifier,entitlements", dst_fw])
 
         plist = {
