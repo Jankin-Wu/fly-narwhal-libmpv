@@ -1,31 +1,31 @@
-# libplacebo with OpenGL enabled for macOS arm64.
+# libplacebo with OpenGL enabled for macOS (arm64 and x86_64).
 #
-# The flake's pinned nixpkgs snapshot ships libplacebo 7.387.0, which is the
-# exact minimum mpv requires at the pinned commit ("dependency('libplacebo',
-# version: '>=7.387.0')"). The derivation is re-evaluated here so that:
-#   - the version is asserted against versions.libplaceboVersion, and
-#   - OpenGL support is explicitly enabled in the Meson options (the default
-#     is 'auto', which resolves to enabled on Darwin; enabling it explicitly
-#     makes the build fail loudly if the OpenGL backend were ever dropped).
+# nixpkgs-26.05-darwin is the last branch whose stdenv/cache supports
+# x86_64-darwin; it ships libplacebo 7.360.1, whereas mpv at our pinned
+# commit requires >= 7.387.0. So we keep nixpkgs' libplacebo derivation
+# (identical build inputs / flags to upstream's 7.387.0 package.nix) and
+# pin version + source tarball hash from versions.nix. OpenGL and shaderc
+# are explicitly enabled for the gpu-next render API.
 {
   pkgs,
   lib,
   versions,
 }:
 
-let
-  base = pkgs.libplacebo;
-  versionOk = base.version == versions.libplaceboVersion;
-in
-if !versionOk then
-  throw "libplacebo version mismatch: nixpkgs provides ${base.version}, versions.libplaceboVersion is ${versions.libplaceboVersion}"
-else
-  base.overrideAttrs (oldAttrs: {
-    patches = (oldAttrs.patches or [ ]) ++ [
-      ../patches/libplacebo-macos-rect-texturesize.patch
-    ];
-    mesonFlags = oldAttrs.mesonFlags ++ [
-      (lib.mesonEnable "opengl" true)
-      (lib.mesonEnable "shaderc" true)
-    ];
-  })
+pkgs.libplacebo.overrideAttrs (oldAttrs: {
+  version = versions.libplaceboVersion;
+  src = pkgs.fetchFromGitLab {
+    domain = "code.videolan.org";
+    owner = "videolan";
+    repo = "libplacebo";
+    tag = "v${versions.libplaceboVersion}";
+    hash = versions.libplaceboSourceHash;
+  };
+  patches = (oldAttrs.patches or [ ]) ++ [
+    ../patches/libplacebo-macos-rect-texturesize.patch
+  ];
+  mesonFlags = oldAttrs.mesonFlags ++ [
+    (lib.mesonEnable "opengl" true)
+    (lib.mesonEnable "shaderc" true)
+  ];
+})

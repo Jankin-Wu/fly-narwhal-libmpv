@@ -14,12 +14,12 @@
 #      artifacts) and writes the version-isolated archive bundle.
 #
 # Inputs:
-#   nixpkgs is pinned to an immutable GitHub commit (c6886d43, libplacebo 7.387.0).
+#   nixpkgs is pinned to nixpkgs-26.05-darwin (2709090f, supports arm64 + x86_64).
 #   Offline/mirror-limited: pass `--override-input nixpkgs path:/path/to/nixpkgs`.
 {
   description = "macOS arm64 libmpv + libplacebo OpenGL (gpu-next) XCFramework bundle";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/c6886d43ba48ee635b6fdd0959ce725b4d72efd2";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/2709090f5307336e6701fbf51eec560a40a57d48";
 
   outputs =
     { self, nixpkgs }:
@@ -30,10 +30,6 @@
         inherit system;
         config = {
           allowUnfree = false;
-          allowUnsupportedSystem = true;
-          # nixpkgs 26.11 hides x86_64-darwin behind this explicit opt-in;
-          # we still build x86_64 natively on macos-15-intel from this tree.
-          allowDeprecatedx86_64Darwin = "force";
         };
       };
       lib = pkgs.lib;
