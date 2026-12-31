@@ -30,7 +30,7 @@ jobs:
       matrix:
         include:
           - system: aarch64-darwin
-            runner: macos-14
+            runner: macos-15
             arch: arm64
           - system: x86_64-darwin
             runner: macos-15-intel
@@ -72,7 +72,7 @@ jobs:
           retention-days: 7
 
   merge:
-    runs-on: macos-14
+    runs-on: macos-15-intel
     needs: build-slice
     steps:
       - uses: actions/checkout@v4
