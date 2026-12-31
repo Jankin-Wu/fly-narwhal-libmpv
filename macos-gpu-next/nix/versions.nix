@@ -22,7 +22,7 @@
   # nixpkgs channel revision. Exact versions are recorded in the manifest when
   # the build runs, read back from the produced libraries.
   nixpkgsSourceUrl =
-    "https://mirrors.tuna.tsinghua.edu.cn/nix-channels/nixpkgs-unstable/nixexprs.tar.xz";
+    "https://github.com/NixOS/nixpkgs/archive/c6886d43ba48ee635b6fdd0959ce725b4d72efd2.tar.gz";
 
   # media-kit/libmpv-darwin-build Nix framework that this pipeline adapts.
   upstreamRev = "975ffccdb1ee31303f2e3d29b96d7c9a19e697ec";

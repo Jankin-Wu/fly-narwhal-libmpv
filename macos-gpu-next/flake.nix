@@ -14,12 +14,12 @@
 #      artifacts) and writes the version-isolated archive bundle.
 #
 # Inputs:
-#   nixpkgs is by default the pinned TUNA channel tarball in nix/versions.nix.
+#   nixpkgs is pinned to an immutable GitHub commit (c6886d43, libplacebo 7.387.0).
 #   Offline/mirror-limited: pass `--override-input nixpkgs path:/path/to/nixpkgs`.
 {
   description = "macOS arm64 libmpv + libplacebo OpenGL (gpu-next) XCFramework bundle";
 
-  inputs.nixpkgs.url = "https://mirrors.tuna.tsinghua.edu.cn/nix-channels/nixpkgs-unstable/nixexprs.tar.xz";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/c6886d43ba48ee635b6fdd0959ce725b4d72efd2";
 
   outputs =
     { self, nixpkgs }:
