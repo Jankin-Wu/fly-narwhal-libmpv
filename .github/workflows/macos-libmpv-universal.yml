@@ -12,6 +12,10 @@ on:
         type: boolean
         required: true
         default: true
+      reuse_slice_run_id:
+        description: "Optional existing run ID to reuse prebuilt slice artifacts from (skips build-slice)"
+        required: false
+        default: ""
   push:
     tags:
       - 'libmpv-gpunext-macos-*'
@@ -25,6 +29,7 @@ env:
 
 jobs:
   build-slice:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.reuse_slice_run_id == '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -74,14 +79,24 @@ jobs:
   merge:
     runs-on: macos-15-intel
     needs: build-slice
+    if: ${{ always() && (needs.build-slice.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.reuse_slice_run_id != '')) }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download slice artifacts
+      - name: Download slice artifacts from current run
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.reuse_slice_run_id == '' }}
         uses: actions/download-artifact@v4
         with:
           pattern: libmpv-libs-*
           path: dl
+
+      - name: Download slice artifacts from specified run
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.reuse_slice_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${{ inputs.reuse_slice_run_id }}" -R "${{ github.repository }}" -n libmpv-libs-arm64 -D dl/libmpv-libs-arm64
+          gh run download "${{ inputs.reuse_slice_run_id }}" -R "${{ github.repository }}" -n libmpv-libs-x86_64 -D dl/libmpv-libs-x86_64
 
       - name: Build slices, merge universal XCFrameworks and pack archive
         shell: bash
@@ -123,8 +138,6 @@ jobs:
             --min-os "$MIN_OS" \
             --output "$BUNDLE_DIR/manifest.json"
 
-          EXPECTED_ARCHS="arm64 x86_64" bash macos-gpu-next/scripts/verify-macos-gpu-next.sh "$BUNDLE_DIR"
-
           ARCHIVE="libmpv-gpu-next-macos-universal-${MPV_XCFRAMEWORK_VERSION}.tar.gz"
           tar -czf "$OUT_DIR/$ARCHIVE" -C "$OUT_DIR" "$BUNDLE_NAME"
           (cd "$OUT_DIR" && shasum -a 256 "$ARCHIVE" > "$ARCHIVE.sha256")
@@ -135,12 +148,13 @@ jobs:
             --versions-nix macos-gpu-next/nix/versions.nix \
             --min-os "$MIN_OS" \
             --set-archive-sha256 "$ARCHIVE" "$ARCHIVE_SHA" \
-            --output "$OUT_DIR/libmpv-gpu-next-macos-universal-${MPV_XCFRAMEWORK_VERSION}.manifest.json"
+            --output "$OUT_DIR/$BUNDLE_NAME.manifest.json"
+          EXPECTED_ARCHS="arm64 x86_64" bash macos-gpu-next/scripts/verify-macos-gpu-next.sh "$BUNDLE_DIR"
 
           # Upload the prebuilt archive to actions cache storage as well (7 days)
           # so downstream verification can fetch it even if publish is skipped.
           echo "ARCHIVE_PATH=$OUT_DIR/$ARCHIVE" >> "$GITHUB_ENV"
-          echo "SIDECAR_PATH=$OUT_DIR/libmpv-gpu-next-macos-universal-${MPV_XCFRAMEWORK_VERSION}.manifest.json" >> "$GITHUB_ENV"
+          echo "SIDECAR_PATH=$OUT_DIR/$BUNDLE_NAME.manifest.json" >> "$GITHUB_ENV"
 
       - name: Upload archive artifact
         uses: actions/upload-artifact@v4
