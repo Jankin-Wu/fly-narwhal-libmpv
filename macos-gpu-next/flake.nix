@@ -73,29 +73,16 @@
               for f in $(find "$dep/lib" -maxdepth 1 -type f -name '*.dylib' ! -name '*-subset.*.dylib'); do copy_first "$f"; done
             fi
           done
-          # Two libiconv ABI variants exist in the pinned closure and share the
-          # soname libiconv.2.dylib: Apple-compat libiconv 115 (exports
-          # iconv/iconv_*) and GNU libiconv (exports libiconv_*).
-          # Resolve their store dirs dynamically so this works on both
-          # aarch64-darwin and x86_64-darwin without hardcoded store hashes.
-          libiconv115_dir=""
-          libiconv_gnu_dir=""
-          for d in /nix/store/*-libiconv-*; do
-            if [ -f "$d/lib/libiconv.2.dylib" ]; then
-              case "$(basename "$d")" in
-                *-libiconv-115*) libiconv115_dir="$d" ;;
-                *) libiconv_gnu_dir="$d" ;;
-              esac
-            fi
-          done
-          if [ -z "$libiconv115_dir" ] || [ -z "$libiconv_gnu_dir" ]; then
-            echo "error: failed to locate both libiconv variants in closure" >&2
-            exit 1
-          fi
-          cp "$libiconv115_dir/lib/libiconv.2.dylib" $out/lib/libiconv115.2.dylib
-          cp "$libiconv_gnu_dir/lib/libiconv.2.dylib" $out/lib/libgnuiconv.2.dylib
-          cp "$libiconv115_dir/lib/libcharset.1.dylib" $out/lib/libcharset115.1.dylib
-          cp "$libiconv_gnu_dir/lib/libcharset.1.dylib" $out/lib/libgnucharset.1.dylib
+          # Two libiconv ABI variants exist in the closure and share the
+          # soname libiconv.2.dylib: Apple-compat libiconv (pkgs.libiconv,
+          # exports iconv/iconv_*) and GNU libiconv (pkgs.libiconvReal,
+          # exports libiconv_*). Reference both store paths explicitly so Nix
+          # guarantees they are in the build closure (no /nix/store globbing).
+          # Output filenames are kept stable for build_xcframeworks.py mapping.
+          cp ${pkgs.libiconv}/lib/libiconv.2.dylib $out/lib/libiconv115.2.dylib
+          cp ${pkgs.libiconvReal}/lib/libiconv.2.dylib $out/lib/libgnuiconv.2.dylib
+          cp ${pkgs.libiconv}/lib/libcharset.1.dylib $out/lib/libcharset115.1.dylib
+          cp ${pkgs.libiconvReal}/lib/libcharset.1.dylib $out/lib/libgnucharset.1.dylib
           cp ${mpv}/include/mpv/*.h $out/include/mpv/
 
           # Transitive non-system dylib closure: FFmpeg (nixpkgs build) links
