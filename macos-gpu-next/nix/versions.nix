@@ -28,7 +28,7 @@
   upstreamRev = "975ffccdb1ee31303f2e3d29b96d7c9a19e697ec";
   upstreamHash = "sha256-nkVn0QGAlahpgCw5ZEW16QovGOc5b8UiZlSnnp5V+e8=";
 
-  # Minimum macOS deployment target for the arm64 slices. The pinned nixpkgs
+  # Minimum macOS deployment target for the slices. The pinned nixpkgs
   # darwin stdenv/sdk (apple-sdk 14.4) builds dylibs with minos 14.0; the
   # manifest records the actual minOS computed from the produced binaries.
   minOSVersion = "14.0";
@@ -38,5 +38,5 @@
 
   # Bundle/version used when packaging the produced XCFrameworks.
   bundleBaseName = "libmpv-xcframeworks";
-  bundleVersion = "0.8.0-gpu-next";
+  bundleVersion = "0.8.5-gpu-next";
 }

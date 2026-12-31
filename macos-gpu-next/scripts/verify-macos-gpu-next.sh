@@ -33,14 +33,17 @@ if [[ -z "$binaries" ]]; then
   err "no Mach-O slice binaries found"
 fi
 
+EXPECTED_ARCHS="${EXPECTED_ARCHS:-arm64}"
+expected_sorted="$(printf '%s\n' $EXPECTED_ARCHS | sort | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
 arch_ok=1
 minos_ok=1
 path_ok=1
 for b in $binaries; do
-  # architecture check (arm64 only for this pipeline)
+  # architecture check (order-insensitive; default arm64, EXPECTED_ARCHS for universal)
   archs="$(lipo -archs "$b" 2>/dev/null || true)"
-  if [[ "$archs" != "arm64" ]]; then
-    err "unexpected architectures ($archs) in $b"
+  actual_sorted="$(printf '%s\n' $archs | sort | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
+  if [[ "$actual_sorted" != "$expected_sorted" ]]; then
+    err "unexpected architectures ($archs, expected $EXPECTED_ARCHS) in $b"
     arch_ok=0
   fi
   # min OS check
@@ -73,7 +76,7 @@ for b in $binaries; do
     esac
   done <<< "$deps"
 done
-[[ $arch_ok -eq 1 ]] && ok "all slices are arm64-only"
+[[ $arch_ok -eq 1 ]] && ok "all slices match expected architectures ($EXPECTED_ARCHS)"
 [[ $minos_ok -eq 1 ]] && ok "all slices have a min OS"
 [[ $path_ok -eq 1 ]] && ok "all dependency paths are relocatable (@rpath / system only)"
 
@@ -108,7 +111,7 @@ fi
 # Manifest required fields + checksum recomputation.
 man="$BUNDLE_DIR/manifest.json"
 if [[ -f "$man" ]]; then
-  python3 - "$man" "$BUNDLE_DIR" <<'PY'
+  EXPECTED_ARCHS="$EXPECTED_ARCHS" python3 - "$man" "$BUNDLE_DIR" <<'PY'
 import hashlib, json, os, sys
 man, bundle = sys.argv[1], sys.argv[2]
 m = json.load(open(man))
@@ -116,8 +119,9 @@ required = ["mpvCommit","clientApiVersion","ffmpegVersion","libplaceboVersion","
 missing = [k for k in required if k not in m or m[k] in (None, "", {})]
 if missing:
     print("FAIL: manifest missing fields:", missing, file=sys.stderr); sys.exit(1)
-if m["architectures"] != ["arm64"]:
-    print("FAIL: manifest architectures:", m["architectures"], file=sys.stderr); sys.exit(1)
+expected_archs = sorted(os.environ.get("EXPECTED_ARCHS", "arm64").split())
+if sorted(m["architectures"]) != expected_archs:
+    print("FAIL: manifest architectures:", m["architectures"], "expected", expected_archs, file=sys.stderr); sys.exit(1)
 fails = 0
 for rel, expected in m["sha256"].items():
     p = os.path.join(bundle, rel)

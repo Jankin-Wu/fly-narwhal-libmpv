@@ -24,7 +24,8 @@
   outputs =
     { self, nixpkgs }:
     let
-      system = "aarch64-darwin";
+      mkSystem = system:
+      let
       pkgs = import nixpkgs {
         inherit system;
         config.allowUnfree = false;
@@ -72,13 +73,27 @@
           done
           # Two libiconv ABI variants exist in the pinned closure and share the
           # soname libiconv.2.dylib: Apple-compat libiconv 115 (exports
-          # iconv/iconv_*) and GNU libiconv 1.19 (exports libiconv_*).
-          # Bundle both under distinct internal names; the host stage aliases
-          # the GNU names onto the primary Iconv framework.
-          cp /nix/store/k0zwfca59q8rb79x5fin6kf0z7cv9603-libiconv-115.100.1/lib/libiconv.2.dylib $out/lib/libiconv115.2.dylib
-          cp /nix/store/607k443hg8f0gmc9mzmy50bmf7awy5gh-libiconv-1.19/lib/libiconv.2.dylib $out/lib/libgnuiconv.2.dylib
-          cp /nix/store/k0zwfca59q8rb79x5fin6kf0z7cv9603-libiconv-115.100.1/lib/libcharset.1.dylib $out/lib/libcharset115.1.dylib
-          cp /nix/store/607k443hg8f0gmc9mzmy50bmf7awy5gh-libiconv-1.19/lib/libcharset.1.dylib $out/lib/libgnucharset.1.dylib
+          # iconv/iconv_*) and GNU libiconv (exports libiconv_*).
+          # Resolve their store dirs dynamically so this works on both
+          # aarch64-darwin and x86_64-darwin without hardcoded store hashes.
+          libiconv115_dir=""
+          libiconv_gnu_dir=""
+          for d in /nix/store/*-libiconv-*; do
+            if [ -f "$d/lib/libiconv.2.dylib" ]; then
+              case "$(basename "$d")" in
+                *-libiconv-115*) libiconv115_dir="$d" ;;
+                *) libiconv_gnu_dir="$d" ;;
+              esac
+            fi
+          done
+          if [ -z "$libiconv115_dir" ] || [ -z "$libiconv_gnu_dir" ]; then
+            echo "error: failed to locate both libiconv variants in closure" >&2
+            exit 1
+          fi
+          cp "$libiconv115_dir/lib/libiconv.2.dylib" $out/lib/libiconv115.2.dylib
+          cp "$libiconv_gnu_dir/lib/libiconv.2.dylib" $out/lib/libgnuiconv.2.dylib
+          cp "$libiconv115_dir/lib/libcharset.1.dylib" $out/lib/libcharset115.1.dylib
+          cp "$libiconv_gnu_dir/lib/libcharset.1.dylib" $out/lib/libgnucharset.1.dylib
           cp ${mpv}/include/mpv/*.h $out/include/mpv/
 
           # Transitive non-system dylib closure: FFmpeg (nixpkgs build) links
@@ -184,22 +199,34 @@
                   else lib.fileContents "${nixpkgs}/.git-revision";
         upstreamLibmpvDarwinBuild = versions.upstreamRev;
       });
+      in
+      {
+        packages = {
+          libs = libs;
+          versions-json = versionsJson;
+          inherit licenses;
+          default = libs;
+        };
+
+        devShells.default = pkgs.mkShellNoCC {
+          packages = [
+            pkgs.meson
+            pkgs.ninja
+            pkgs.pkg-config
+            pkgs.python3
+          ];
+        };
+      };
     in
     {
-      packages.${system} = {
-        libs = libs;
-        versions-json = versionsJson;
-        inherit licenses;
-        default = libs;
+      packages = {
+        aarch64-darwin = (mkSystem "aarch64-darwin").packages;
+        x86_64-darwin = (mkSystem "x86_64-darwin").packages;
       };
 
-      devShells.${system}.default = pkgs.mkShellNoCC {
-        packages = [
-          pkgs.meson
-          pkgs.ninja
-          pkgs.pkg-config
-          pkgs.python3
-        ];
+      devShells = {
+        aarch64-darwin = (mkSystem "aarch64-darwin").devShells;
+        x86_64-darwin = (mkSystem "x86_64-darwin").devShells;
       };
     };
 }

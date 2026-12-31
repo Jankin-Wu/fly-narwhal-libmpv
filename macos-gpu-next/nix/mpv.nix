@@ -204,6 +204,6 @@ pkgs.stdenv.mkDerivation {
   meta = with lib; {
     description = "libmpv built with libplacebo OpenGL (gpu-next render API) for macOS arm64";
     license = licenses.lgpl2Plus;
-    platforms = [ "aarch64-darwin" ];
+    platforms = [ "aarch64-darwin" "x86_64-darwin" ];
   };
 }

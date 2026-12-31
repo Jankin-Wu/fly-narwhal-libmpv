@@ -1,0 +1,168 @@
+name: Build macOS libmpv gpu-next universal
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Fixed release tag to publish the universal archive under"
+        required: true
+        default: "libmpv-gpunext-macos-0.8.5"
+      publish_release:
+        description: "Publish GitHub Release assets (libmpv dependency package only)"
+        type: boolean
+        required: true
+        default: true
+  push:
+    tags:
+      - 'libmpv-gpunext-macos-*'
+
+permissions:
+  contents: write
+
+env:
+  MPV_XCFRAMEWORK_VERSION: 0.8.5-gpu-next
+  MIN_OS: '14.0'
+
+jobs:
+  build-slice:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: aarch64-darwin
+            runner: macos-15
+            arch: arm64
+          - system: x86_64-darwin
+            runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v27
+        with:
+          extra_nix_config: |
+            sandbox = false
+            connect-timeout = 60
+
+      - name: Build libs with Nix (${{ matrix.system }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="/nix/var/nix/profiles/default/bin:$PATH"
+          NIX_ARGS=(--extra-experimental-features 'nix-command flakes' --option sandbox false)
+          FLAKE="path:$GITHUB_WORKSPACE/macos-gpu-next"
+          LIBS_OUT="$(nix "${NIX_ARGS[@]}" build "$FLAKE#packages.${{ matrix.system }}.libs" --print-out-paths --no-link | tail -1)"
+          VJSON="$(nix "${NIX_ARGS[@]}" build "$FLAKE#packages.${{ matrix.system }}.versions-json" --print-out-paths --no-link | tail -1)"
+          test -d "$LIBS_OUT/lib"
+          mkdir -p stage
+          cp -R "$LIBS_OUT" stage/libs
+          cp "$VJSON" stage/versions.json
+          chmod -R u+w stage
+          tar -czf "libs-${{ matrix.arch }}.tar.gz" -C stage .
+
+      - name: Upload slice artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-libs-${{ matrix.arch }}
+          path: libs-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  merge:
+    runs-on: macos-15
+    needs: build-slice
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download slice artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: libmpv-libs-*
+          path: dl
+
+      - name: Build slices, merge universal XCFrameworks and pack archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p libs-arm64 libs-x86_64
+          tar -xzf dl/libmpv-libs-arm64/libs-arm64.tar.gz -C libs-arm64
+          tar -xzf dl/libmpv-libs-x86_64/libs-x86_64.tar.gz -C libs-x86_64
+
+          python3 macos-gpu-next/scripts/build_xcframeworks.py \
+            --libs libs-arm64/libs/lib \
+            --include-dir libs-arm64/libs/include/mpv \
+            --work work-arm64 --min-os "$MIN_OS"
+          python3 macos-gpu-next/scripts/build_xcframeworks.py \
+            --libs libs-x86_64/libs/lib \
+            --include-dir libs-x86_64/libs/include/mpv \
+            --work work-x86_64 --min-os "$MIN_OS"
+
+          BUNDLE_NAME="libmpv-xcframeworks_${MPV_XCFRAMEWORK_VERSION}"
+          OUT_DIR="$GITHUB_WORKSPACE/out"
+          BUNDLE_DIR="$OUT_DIR/$BUNDLE_NAME"
+          python3 macos-gpu-next/scripts/merge_universal.py \
+            --arm64-xcf work-arm64/xcframeworks \
+            --x86-xcf work-x86_64/xcframeworks \
+            --out "$BUNDLE_DIR"
+
+          mkdir -p "$BUNDLE_DIR/licenses" "$BUNDLE_DIR/include/mpv"
+          cp "$BUNDLE_DIR"/Mpv.xcframework/macos-arm64_x86_64/Mpv.framework/Versions/A/Headers/*.h "$BUNDLE_DIR/include/mpv/"
+          cp macos-gpu-next/upstream/LICENSE.txt "$BUNDLE_DIR/licenses/LICENSE.upstream.txt"
+          cat > "$BUNDLE_DIR/licenses/LICENSE-SUMMARY.txt" <<EOF
+          libmpv (mpv): LGPL-2.1-or-later (see LICENSE.upstream.txt and Mpv headers; exact commits in manifest.json)
+          libplacebo / FFmpeg / libass: LGPL / GPL (see versions resolved in manifest.json dependencies)
+          EOF
+
+          python3 macos-gpu-next/scripts/make-manifest.py \
+            --bundle-dir "$BUNDLE_DIR" \
+            --versions-json libs-arm64/versions.json \
+            --versions-nix macos-gpu-next/nix/versions.nix \
+            --min-os "$MIN_OS" \
+            --output "$BUNDLE_DIR/manifest.json"
+
+          EXPECTED_ARCHS="arm64 x86_64" bash macos-gpu-next/scripts/verify-macos-gpu-next.sh "$BUNDLE_DIR"
+
+          ARCHIVE="libmpv-gpu-next-macos-universal-${MPV_XCFRAMEWORK_VERSION}.tar.gz"
+          tar -czf "$OUT_DIR/$ARCHIVE" -C "$OUT_DIR" "$BUNDLE_NAME"
+          (cd "$OUT_DIR" && shasum -a 256 "$ARCHIVE" > "$ARCHIVE.sha256")
+          ARCHIVE_SHA="$(awk '{print $1}' "$OUT_DIR/$ARCHIVE.sha256")"
+          python3 macos-gpu-next/scripts/make-manifest.py \
+            --bundle-dir "$BUNDLE_DIR" \
+            --versions-json libs-arm64/versions.json \
+            --versions-nix macos-gpu-next/nix/versions.nix \
+            --min-os "$MIN_OS" \
+            --set-archive-sha256 "$ARCHIVE" "$ARCHIVE_SHA" \
+            --output "$OUT_DIR/libmpv-gpu-next-macos-universal-${MPV_XCFRAMEWORK_VERSION}.manifest.json"
+
+          # Upload the prebuilt archive to actions cache storage as well (7 days)
+          # so downstream verification can fetch it even if publish is skipped.
+          echo "ARCHIVE_PATH=$OUT_DIR/$ARCHIVE" >> "$GITHUB_ENV"
+          echo "SIDECAR_PATH=$OUT_DIR/libmpv-gpu-next-macos-universal-${MPV_XCFRAMEWORK_VERSION}.manifest.json" >> "$GITHUB_ENV"
+
+      - name: Upload archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-macos-universal-archive
+          path: |
+            ${{ env.ARCHIVE_PATH }}
+            ${{ env.ARCHIVE_PATH }}.sha256
+            ${{ env.SIDECAR_PATH }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish fixed-tag GitHub Release (libmpv dependency package)
+        if: github.event_name == 'push' || inputs.publish_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'push' && github.ref_name || inputs.release_tag }}
+          generate_release_notes: false
+          fail_on_unmatched_files: true
+          body: |
+            Pinned macOS universal (arm64 + x86_64) libmpv gpu-next build for FlyNarwhal native composition.
+            Client builds pin this tag and the archive SHA256; do not overwrite assets on this tag.
+          files: |
+            ${{ env.ARCHIVE_PATH }}
+            ${{ env.ARCHIVE_PATH }}.sha256
+            ${{ env.SIDECAR_PATH }}
