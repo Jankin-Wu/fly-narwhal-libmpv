@@ -28,7 +28,13 @@
       let
       pkgs = import nixpkgs {
         inherit system;
-        config.allowUnfree = false;
+        config = {
+          allowUnfree = false;
+          allowUnsupportedSystem = true;
+          # nixpkgs 26.11 hides x86_64-darwin behind this explicit opt-in;
+          # we still build x86_64 natively on macos-15-intel from this tree.
+          allowDeprecatedx86_64Darwin = "force";
+        };
       };
       lib = pkgs.lib;
       versions = import ./nix/versions.nix;
