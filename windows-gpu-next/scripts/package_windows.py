@@ -193,21 +193,35 @@ def verify_bundle_dir(bundle: Path, arch: str, expected_dll_sha: str | None = No
 def runtime_check_x64(dll_path: Path, expected_api_code: int) -> None:
     if sys.platform != "win32":
         fail("--runtime-check is only supported on Windows")
-    os.add_dll_directory(str(dll_path.parent))
-    lib = ctypes.CDLL(str(dll_path))
-    lib.mpv_client_api_version.restype = ctypes.c_ulong
-    lib.mpv_client_api_version.argtypes = []
-    actual = lib.mpv_client_api_version()
-    if actual != expected_api_code:
-        fail(f"Runtime mpv_client_api_version()=0x{actual:x} != header 0x{expected_api_code:x}")
-    lib.mpv_create.restype = ctypes.c_void_p
-    lib.mpv_create.argtypes = []
-    handle = lib.mpv_create()
-    if not handle:
-        fail("Runtime mpv_create() returned NULL")
-    lib.mpv_destroy.argtypes = [ctypes.c_void_p]
-    lib.mpv_destroy(ctypes.c_void_p(handle))
-    print(f"  ok: runtime load + mpv_client_api_version()=0x{actual:x} + mpv_create/destroy")
+    # Run in a child process so Windows releases the loaded DLL mapping before
+    # the temporary directory is removed.
+    snippet = (
+        "import ctypes, os, sys\n"
+        "dll_dir = sys.argv[1]\n"
+        "api_expected = int(sys.argv[2])\n"
+        "os.add_dll_directory(dll_dir)\n"
+        "lib = ctypes.CDLL(os.path.join(dll_dir, 'libmpv-2.dll'))\n"
+        "lib.mpv_client_api_version.restype = ctypes.c_ulong\n"
+        "lib.mpv_client_api_version.argtypes = []\n"
+        "actual = lib.mpv_client_api_version()\n"
+        "assert actual == api_expected, (hex(actual), hex(api_expected))\n"
+        "lib.mpv_create.restype = ctypes.c_void_p\n"
+        "lib.mpv_create.argtypes = []\n"
+        "lib.mpv_destroy.argtypes = [ctypes.c_void_p]\n"
+        "h = lib.mpv_create()\n"
+        "assert h, 'mpv_create returned NULL'\n"
+        "lib.mpv_destroy(ctypes.c_void_p(h))\n"
+    )
+    run_checked(
+        [
+            sys.executable,
+            "-c",
+            snippet,
+            str(dll_path.parent),
+            str(expected_api_code),
+        ]
+    )
+    print(f"  ok: runtime load + mpv_client_api_version()=0x{expected_api_code:x} + mpv_create/destroy")
 
 
 def build_package(arch: str, upstream_archive: Path, version: str, out_dir: Path, runtime_check: bool) -> Path:
