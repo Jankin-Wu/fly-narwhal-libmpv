@@ -55,3 +55,45 @@ manifest fields and rollback/clean-build notes.
 macos-gpu-next/scripts/build-macos-gpu-next.sh
 ```
 
+## Windows gpu-next libmpv packaging (CI)
+
+The `Package Windows libmpv gpu-next` workflow
+(`.github/workflows/windows-libmpv-package.yml`) produces pinned **x64** and
+**arm64** libmpv packages built on libplacebo + gpu-next + D3D11
+(Client API 2.8). Trigger it via `workflow_dispatch` (or push a tag matching
+`libmpv-gpunext-windows-*`); when `publish_release` is enabled it uploads to a
+GitHub Release using that fixed tag with `--latest=false` so the legacy
+`/releases/latest/download/...` links above keep resolving to the `v*` mirror
+release.
+
+- Upstream pin: `windows-gpu-next/upstream-lock.json` records the upstream repo
+  (`zhongfly/mpv-winbuild`), tag, asset names, archive SHA-256 values, mpv commit
+  and minimum Client API version. Update these together when bumping.
+- Verification (`windows-gpu-next/scripts/package_windows.py`):
+  - Verifies upstream archive SHA-256, extracts, and checks all public headers
+    (`client.h`, `render.h`, `render_gl.h`, `stream_cb.h`), `libmpv.dll.a` and
+    `libmpv-2.dll` are present.
+  - Parses `MPV_CLIENT_API_VERSION` from `client.h` and checks it meets
+    `minClientApiVersion`.
+  - Parses the PE header and export table to confirm CPU machine type
+    (`0x8664` x64 / `0xaa64` arm64), required `mpv_*` exports, and mpv version
+    string / commit match.
+  - On x64 CI, loads `libmpv-2.dll` at runtime to verify `mpv_client_api_version()`
+    and `mpv_create()`/`mpv_destroy()`.
+  - Repackages into `libmpv-gpu-next-windows-<arch>-<version>.7z` containing
+    `include/mpv/*.h`, `libmpv.dll.a`, `libmpv-2.dll` and `manifest.json` at the
+    archive root, alongside `<archive>.sha256` and `<archive>.manifest.json`
+    sidecars.
+  - Re-extracts the produced `.7z` with both `7z` and `cmake -E tar` and checks
+    every hash recorded in `manifest.json`.
+- Publishing refuses to overwrite assets already present on the release tag, so
+  tags referenced by client lock files stay immutable.
+
+Example published assets for tag `libmpv-gpunext-windows-0.1.0`:
+- `libmpv-gpu-next-windows-x64-0.1.0.7z` (+ `.sha256`, `.manifest.json`)
+- `libmpv-gpu-next-windows-arm64-0.1.0.7z` (+ `.sha256`, `.manifest.json`)
+
+FlyNarwhal's Windows native composition builds download the exact pinned
+`tag` / `asset` / `archiveSha256` from `scripts/libmpv/libmpv.lock.json` and also
+verify the bundled `libmpv-2.dll` against `dllSha256`.
+

@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "upstreamRepo": "zhongfly/mpv-winbuild",
+  "upstreamTag": "2026-12-30-26d96d4092",
+  "mpvCommit": "26d96d4092fd89037b14eb8cf6d873bda23e0a05",
+  "mpvVersion": "v0.42.0-321-g26d96d409",
+  "minClientApiVersion": "2.8",
+  "features": {
+    "gpuNext": true,
+    "d3d11RenderAPI": true
+  },
+  "targets": {
+    "x64": {
+      "asset": "mpv-dev-x86_64-20261230-git-26d96d4092.7z",
+      "archiveSha256": "1313add7a4a8a5390d52c5009d1e83f80ddc007718114e6df07a11bc9cea8ccd",
+      "peMachine": "0x8664"
+    },
+    "arm64": {
+      "asset": "mpv-dev-aarch64-20261230-git-26d96d4092.7z",
+      "archiveSha256": "ce01da44b4e484396d8d662ce7ea91d539376314e0b46d0d2c899e1063149109",
+      "peMachine": "0xaa64"
+    }
+  }
+}

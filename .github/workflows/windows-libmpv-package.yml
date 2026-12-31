@@ -1,0 +1,142 @@
+name: Package Windows libmpv gpu-next
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Fixed release tag to publish the Windows archives under"
+        required: true
+        default: "libmpv-gpunext-windows-0.1.0"
+      pkg_version:
+        description: "Package version label used in archive filenames"
+        required: true
+        default: "0.1.0"
+      publish_release:
+        description: "Publish GitHub Release assets (dependency package only)"
+        type: boolean
+        required: true
+        default: true
+  push:
+    tags:
+      - 'libmpv-gpunext-windows-*'
+
+permissions:
+  contents: write
+
+env:
+  PKG_VERSION: ${{ inputs.pkg_version || '0.1.0' }}
+
+jobs:
+  package:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download pinned upstream libmpv archive
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          ASSET=$(python -c "import json;print(json.load(open('windows-gpu-next/upstream-lock.json'))['targets']['$ARCH']['asset'])")
+          UP_TAG=$(python -c "import json;print(json.load(open('windows-gpu-next/upstream-lock.json'))['upstreamTag'])")
+          UP_REPO=$(python -c "import json;print(json.load(open('windows-gpu-next/upstream-lock.json'))['upstreamRepo'])")
+          URL="https://github.com/${UP_REPO}/releases/download/${UP_TAG}/${ASSET}"
+          mkdir -p dl
+          echo "Downloading $URL"
+          curl -fL --http1.1 --retry 5 --retry-all-errors --connect-timeout 30 \
+            -o "dl/${ASSET}" "$URL" || \
+          curl -fL --http1.1 --retry 5 --retry-all-errors --connect-timeout 30 \
+            -o "dl/${ASSET}" "https://gh-proxy.com/$URL"
+          echo "ASSET=$ASSET" >> "$GITHUB_ENV"
+
+      - name: Verify, package and round-trip test libmpv bundle (${{ matrix.arch }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXTRA=()
+          if [ "${{ matrix.arch }}" = "x64" ]; then
+            EXTRA+=(--runtime-check)
+          fi
+          python windows-gpu-next/scripts/package_windows.py build \
+            --arch "${{ matrix.arch }}" \
+            --archive "dl/$ASSET" \
+            --version "$PKG_VERSION" \
+            --out-dir out \
+            "${EXTRA[@]}"
+
+      - name: Upload packaged libmpv artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-windows-${{ matrix.arch }}-package
+          path: |
+            out/*.7z
+            out/*.sha256
+            out/*.manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: package
+    if: github.event_name == 'push' || inputs.publish_release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download packaged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: libmpv-windows-*-package
+          path: dist
+          merge-multiple: true
+
+      - name: Verify checksums and publish immutable GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.release_tag }}
+          VER: ${{ env.PKG_VERSION }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c ./*.sha256
+
+          UP_TAG=$(python3 -c "import json;print(json.load(open('../windows-gpu-next/upstream-lock.json'))['upstreamTag'])")
+          {
+            echo "Pinned Windows libmpv gpu-next (D3D11 render API, Client API 2.8) packages for FlyNarwhal Windows native composition."
+            echo ""
+            echo "Produced by CI workflow \`Package Windows libmpv gpu-next\` from pinned upstream \`zhongfly/mpv-winbuild\` release \`${UP_TAG}\` (verified against pinned upstream SHA-256 in \`windows-gpu-next/upstream-lock.json\`, then repackaged with \`manifest.json\`)."
+            echo ""
+            echo "Archive layout (all at archive root): \`include/mpv/*.h\`, \`libmpv.dll.a\`, \`libmpv-2.dll\`, \`manifest.json\`."
+            echo ""
+            echo "### SHA256"
+            echo '```'
+            cat ./*.sha256
+            echo '```'
+            echo ""
+            echo "Client builds pin this tag, archive SHA256 and DLL SHA256 in \`scripts/libmpv/libmpv.lock.json\`. Assets on this tag are immutable; do not overwrite."
+          } > release-notes.md
+
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; checking no target asset exists yet (immutable tags)."
+            for f in ./*.7z; do
+              base=$(basename "$f")
+              if gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fxq "$base"; then
+                echo "::error::Asset $base already exists on release $TAG. Refusing to overwrite an immutable pin."
+                exit 1
+              fi
+            done
+          else
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" \
+              --title "libmpv gpu-next Windows ($VER, D3D11, Client API 2.8)" \
+              --notes-file release-notes.md \
+              --target "$GITHUB_SHA" \
+              --latest=false
+          fi
+
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" \
+            ./*.7z ./*.7z.sha256 ./*.7z.manifest.json
