@@ -219,33 +219,72 @@ try:
     wanted.discard("ld-linux-aarch64.so.1")
     # Bundle packages from the same glibc 2.39 runner, not installed host libraries or compiler tools.
     system = {"libc.so.6", "libm.so.6", "libdl.so.2", "librt.so.1", "libpthread.so.0", "libresolv.so.2"}
+    # The target runner owns these ABI-specific libraries; shipping them breaks other distros.
+    # Match sonames or exact runtime families, never bare prefixes: libX11-xcb and
+    # libcairo-gobject are codec/libmpv dependencies and must stay inside the SDK.
+    runtime_owner_patterns = tuple(re.compile(pattern) for pattern in (
+        r"^libGL\.so\.", r"^libGLX\.so\.", r"^libGLX_", r"^libGLESv2\.so\.",
+        r"^libGLESv1_CM\.so\.", r"^libEGL\.so\.", r"^libOpenGL\.so\.",
+        r"^libgbm\.so\.", r"^libdrm[a-z_]*\.so\.", r"^libwayland-", r"^libxkbcommon(?:-[^/]+)?\.so\.",
+        r"^libpulse\.so\.", r"^libgtk-", r"^libgdk-", r"^libpango(?:-[^/]+)?\.so\.",
+        r"^libcairo\.so\.", r"^libatk", r"^libharfbuzz\.so\.", r"^libfreetype\.so\.",
+        r"^libfontconfig\.so\.", r"^libepoxy\.so\.", r"^libX11\.so\.",
+        r"^libasound\.so\.", r"^libjack\.so\.", r"^libSystemd\.so\.", r"^libstdc\+\+\.so\.", r"^libgcc_s\.so\.", r"^libgallium-",
+    ))
+    runtime_dirs = [Path("/usr/lib") / (f"{'x86_64' if arch == 'x64' else 'aarch64'}-linux-gnu")]
+    runtime_dirs.extend(p.parent for p in runtime_dirs[0].glob("*/*.so*") if p.is_file())
     index = {p.name: p for p in staged.glob("*.so*") if p.is_file() and not p.is_symlink()}
     index.update({p.name: p.resolve() for p in staged.glob("*.so*") if p.is_symlink()})
     index.update({p.name: p.resolve() for p in (lp_prefix / "lib").glob("libplacebo.so*") if p.exists()})
+    for runtime_dir in runtime_dirs:
+        for p in runtime_dir.glob("*.so*"):
+            if p.is_file() or p.is_symlink():
+                index.setdefault(p.name, p.resolve() if p.is_symlink() else p)
+
+    def read_needed(path: Path) -> list[str]:
+        out = subprocess.run(["readelf", "-W", "-d", str(path)], capture_output=True, text=True, check=True).stdout
+        return re.findall(r"\(NEEDED\).*?\[([^]]+)\]", out)
+
+    def is_system_library(name: str) -> bool:
+        if name in system or name.startswith(("ld-linux", "libstdc++")):
+            return True
+        return any(pattern.match(name) for pattern in runtime_owner_patterns)
+
+    pending = [libmpv]
     seen = set()
-    queue = sorted(wanted - system)
-    while queue:
-        name = queue.pop()
-        if name in seen:
-            continue
-        seen.add(name)
-        p = index.get(name)
-        if p is None:
-            p = Path("/usr/lib") / (f"{'x86_64' if arch == 'x64' else 'aarch64'}-linux-gnu") / name
-            if not p.exists() or not p.is_file():
+
+    while pending:
+        source_lib = pending.pop()
+        for name in read_needed(source_lib):
+            if name in seen or is_system_library(name):
+                continue
+            seen.add(name)
+            p = index.get(name)
+            if p is None:
                 raise SystemExit(f"cannot resolve runtime dependency or input: {name}")
-        # The target runner owns these ABI-specific libraries; shipping them breaks other distros.
-        if any(name.startswith(prefix) for prefix in (
-            "libGL", "libEGL", "libGLX", "libOpenGL", "libGLES", "libgbm", "libdrm", "libwayland",
-            "libxkbcommon", "libpulse", "libgtk", "libgdk", "libpango", "libcairo", "libatk", "libharfbuzz",
-            "libfreetype", "libfontconfig", "libepoxy", "libX11", "libxcb", "libasound", "libSystemd",
-            "libm", "libc", "libdl", "librt", "libpthread", "libresolv", "ld-linux", "libstdc++", "libgcc",
-        )):
+            if not p.is_file():
+                raise SystemExit(f"cannot resolve runtime dependency or input: {name}")
+            dest = libdir / name
+            if not dest.exists():
+                shutil.copy2(p, dest)
+            pending.append(p)
+
+    # Verify every NEEDED entry of every bundled ELF is either in the SDK or
+    # deliberately owned by the target libc/C toolchain/desktop stack.  The
+    # old single `ldd` check passed because the CI image already had the missing
+    # libcurl/libcdio/SSL dependencies installed on the host.
+    unresolved = []
+    for bundled in sorted(libdir.glob("*.so*")):
+        if not bundled.is_file() or bundled.is_symlink():
             continue
-        shutil.copy2(p, libdir / name)
-        deps = b.run(["readelf", "-W", "-d", str(p)], cwd=work, log=work / "readelf.log")
-        queue.extend(dep for dep in re.findall(r"\(NEEDED\).*?\[([^]]+)\]", deps)
-                     if dep not in system and dep not in seen)
+        for dep in read_needed(bundled):
+            if dep in system or is_system_library(dep):
+                continue
+            if not (libdir / dep).exists():
+                unresolved.append(f"{bundled.name} -> {dep}")
+    if unresolved:
+        raise SystemExit("runtime closure is incomplete: " + "; ".join(unresolved))
+
     # This is a shared runtime tree: all ELF dependency lookups are by $ORIGIN, not a builder path.
     for p in libdir.glob("*.so*"):
         b.run(["patchelf", "--set-rpath", "$ORIGIN", str(p)], cwd=work, log=work / "patch-elf.log")
@@ -260,10 +299,14 @@ try:
     assert f"mpv {pin['mpvVersion']}" in version.splitlines(), (version, pin["mpvVersion"])
     syms = b.run(["nm", "-D", "--defined-only", str(libdir / "libmpv.so.2")], cwd=work, log=work / "nm.log")
     assert all(s in syms for s in ("mpv_create", "mpv_client_api_version", "mpv_render_context_create"))
-    # Resolve all checked-in runtime dependencies from the bundle, not from
-    # the builder's temporary directory or system libmpv installation.
-    b.run(["ldd", "-r", str(libdir / "libmpv.so.2")], cwd=work, log=work / "ldd.log")
+    # Resolve runtime dependencies with the bundle as the only non-system path.
+    ldd_env = b.env | {"LD_LIBRARY_PATH": str(libdir)}
+    with (work / "ldd.log").open("w") as ldd_log:
+        ldd_run = subprocess.run(["ldd", "-r", str(libdir / "libmpv.so.2")], cwd=work,
+                                 env=ldd_env, stdout=ldd_log, stderr=subprocess.STDOUT)
     ldd = (work / "ldd.log").read_text()
+    if ldd_run.returncode:
+        raise SystemExit(ldd[-2400:])
     if "not found" in ldd or "undefined symbol" in ldd:
         raise SystemExit(ldd[-2400:])
     libmpv_header = (stage / "include/mpv/client.h").read_text()
