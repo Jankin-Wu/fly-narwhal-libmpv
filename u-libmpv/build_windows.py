@@ -66,6 +66,11 @@ if not (libs / "libplacebo.a").is_file():
     build_env["PKG_CONFIG_LIBDIR"] = f"{build_env['FFBUILD_PREFIX']}/lib/pkgconfig:{build_env['FFBUILD_PREFIX']}/share/pkgconfig"
     build_env["CFLAGS"] = build_env.get("CFLAGS", "") + " -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3"
     build_env["CXXFLAGS"] = build_env.get("CXXFLAGS", "") + " -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3"
+    # This image in 2026 is built on Ubuntu and has pip but not glad2.
+    glad_dir = work / "glad-python"
+    run([sys.executable, "-m", "pip", "install", "--no-cache-dir", "--target", str(glad_dir), "glad2==2.0.8"],
+        env=build_env, log=work / "install-glad.log")
+    build_env["PYTHONPATH"] = str(glad_dir) + (os.pathsep + build_env["PYTHONPATH"] if build_env.get("PYTHONPATH") else "")
     run(["meson", "setup", str(work / "build-lp"), str(lp), "--cross-file", "/cross.meson",
          f"--prefix={work / 'staged-lp'}", "--libdir=lib", "--default-library=static", "--buildtype=release",
          "--prefer-static", "-Ddemos=false", "-Dtests=false", "-Dopengl=enabled", "-Dd3d11=enabled",

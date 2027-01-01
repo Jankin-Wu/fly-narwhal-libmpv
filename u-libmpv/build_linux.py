@@ -68,7 +68,7 @@ try:
     b.env["DEBIAN_FRONTEND"] = "noninteractive"
     b.run(["sudo", "apt-get", "update"], cwd=work, log=work / "apt-update.log")
     b.run(["sudo", "apt-get", "install", "-y", "--no-install-recommends", "build-essential", "meson",
-           "ninja-build", "pkg-config", "patchelf", "libass-dev", "libavcodec-dev",
+           "ninja-build", "pkg-config", "patchelf", "python3-glad", "python3-jinja2", "libass-dev", "libavcodec-dev",
            "libswscale-dev", "libvulkan-dev", "libshaderc-dev", "libuchardet-dev",
            "libarchive-dev", "libbluray-dev", "libdvdnav-dev", "libcdio-paranoia-dev",
            "liblcms2-dev", "libzimg-dev", "libjpeg-dev", "libcurl4-openssl-dev",
