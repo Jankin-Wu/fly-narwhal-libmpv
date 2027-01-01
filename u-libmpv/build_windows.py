@@ -153,7 +153,7 @@ tmp_lib = work / "windows-system-imports"
 tmp_lib.mkdir()
 (tmp_lib / "link.def").write_text("".join(f"LIBRARY {name}.dll\n" for name in windows_system_libraries))
 run([build_env["FFBUILD_CROSS_PREFIX"] + "dlltool", "-a", "-k",
-     "-d", str(tmp_lib / "link.def"), "-l", str(tmp_lib / "libuser32.a")], env=build_env)
+     "-d", str(tmp_lib / "link.def"), "-l", str(tmp_lib / "libuser32.a")], env=build_env, cwd=tmp_lib)
 for name in windows_system_libraries:
     if name != "user32":
         shutil.copy2(tmp_lib / "libuser32.a", tmp_lib / f"lib{name}.a")

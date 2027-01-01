@@ -285,7 +285,7 @@ try:
         "features": {"gpuNext": True, "rendererParam": True, "vaapi": True, "vulkan": True,
                      "openglRenderAPI": True, "pgs": True, "gpl": True},
         "patches": pin["patches"],
-        "sha256": {name: sha(libdir / name) for name in sorted(p.name for p in libdir.iterdir())},
+        "sha256": {name: sha(bundle / "lib" / name) for name in sorted(p.name for p in (bundle / "lib").iterdir())},
     }
     manifest_text = json.dumps(manifest, indent=2) + "\n"
     (stage / "manifest.json").write_text(manifest_text)
