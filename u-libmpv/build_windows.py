@@ -206,7 +206,7 @@ assert not unexpected, unexpected
 for f in (source / "include/mpv").glob("*.h"):
     shutil.copy2(f, bundle / "include/mpv" / f.name)
 for n in ("LICENSE.GPL", "LICENSE.LGPL"):
-    shutil.copy2(source / n, bundle / "licenses/mpv-" + n)
+    shutil.copy2(source / n, bundle / f"licenses/mpv-{n}")
 shutil.copy2(next((work / "lp-patched").rglob("LICENSE")), bundle / "licenses/libplacebo-LICENSE")
 for license_name in ("COPYING.GPLv3", "COPYING.GPLv2", "COPYING.LGPLv2.1"):
     license_file = ffmpeg_stage / license_name
