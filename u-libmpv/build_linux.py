@@ -131,6 +131,27 @@ try:
           cwd=work, log=work / "configure-libplacebo.log-build.log")
     b.run(["meson", "install", "-C", str(work / "placebo-build"), "--destdir", str(lp_prefix)],
           cwd=work, log=work / "install-libplacebo.log")
+    # Some Meson releases do not copy public headers into a custom DESTDIR.
+    # Export the source headers and generated config explicitly, and reject a
+    # build whose public header cannot actually be found by the compiler.
+    installed_lp = next(lp_prefix.rglob("libplacebo.pc"), None)
+    if installed_lp is None:
+        raise SystemExit(f"missing installed libplacebo.pc beneath {lp_prefix}")
+    staged_include = lp_prefix / "include/libplacebo"
+    if not (staged_include / "colorspace.h").is_file():
+        shutil.copytree(lp / "src/include/libplacebo", staged_include, dirs_exist_ok=True)
+    if not (staged_include / "config.h").is_file():
+        config = next(
+            (p for p in (work / "placebo-build").rglob("config.h") if "include/libplacebo" in p.as_posix()),
+            None,
+        )
+        if config is None:
+            config = next((work / "placebo-build").rglob("config.h"), None)
+        if config is None:
+            raise SystemExit("libplacebo generated config.h is missing")
+        shutil.copy2(config, staged_include / "config.h")
+    if not (staged_include / "colorspace.h").is_file():
+        raise SystemExit("libplacebo public colorspace header is missing")
     # The staged export lives in a stable path beyond DESTDIR=/staged so mpv
     # resolves headers and the shared library from our patched libplacebo build.
     (b.pkgdir / "libplacebo.pc").write_text(
