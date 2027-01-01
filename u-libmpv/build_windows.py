@@ -173,8 +173,16 @@ mpv_args = [
     "-Dlcms2=disabled", "-Dzimg=disabled", "-Dopenal=disabled", "-Dvapoursynth=disabled",
     "-Dc_link_args=" + build_env.get("FF_LIBS", "") + " -L" + str(tmp_lib) + " -L" + str(libs) + "/lib -liconv",
     "-Dcpp_link_args=" + build_env.get("FF_LIBS", "") + " -L" + str(tmp_lib) + " -L" + str(libs) + "/lib -liconv",
+    "-Dc_args=-L" + str(tmp_lib) + " -L" + str(libs) + "/lib",
 ]
-run(mpv_args, env=build_env, log=work / "configure-mpv.log")
+try:
+    run(mpv_args, env=build_env, log=work / "configure-mpv.log")
+except SystemExit:
+    meson_log = work / "build-mpv" / "meson-logs" / "meson-log.txt"
+    if meson_log.is_file():
+        lines = meson_log.read_text(errors="replace").splitlines()
+        print("\n".join(lines[-120:]), file=sys.stderr)
+    raise
 run(["ninja", "-C", str(work / "build-mpv"), "-j", str(os.cpu_count() or 2)],
     env=build_env, log=work / "compile-mpv.log")
 # Every optional package is linked static by --prefer-static. Do not ship an
