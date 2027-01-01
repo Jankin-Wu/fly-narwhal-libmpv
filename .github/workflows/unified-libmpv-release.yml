@@ -7,6 +7,11 @@ on:
         description: "Expected tag; must equal source.json releaseTag (empty when dispatched from a tag)"
         required: false
         default: ""
+      windows_only:
+        description: "Build only Windows packages and skip unified release"
+        type: boolean
+        required: false
+        default: false
   push:
     tags:
       - 'libmpv-v0.42.0-324-g0cc359ce9b'
@@ -105,6 +110,7 @@ jobs:
           retention-days: 14
 
   linux:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.windows_only) }}
     needs: check
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -142,6 +148,7 @@ jobs:
           retention-days: 14
 
   macos:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.windows_only) }}
     needs: check
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -184,6 +191,7 @@ jobs:
           retention-days: 14
 
   macos-bundle:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.windows_only) }}
     needs: macos
     runs-on: macos-15-intel
     steps:
@@ -249,6 +257,7 @@ jobs:
           retention-days: 14
 
   release:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.windows_only) }}
     needs: [windows, linux, macos-bundle]
     runs-on: ubuntu-24.04
     permissions:
