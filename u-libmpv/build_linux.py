@@ -250,7 +250,7 @@ try:
     for p in libdir.glob("*.so*"):
         b.run(["patchelf", "--set-rpath", "$ORIGIN", str(p)], cwd=work, log=work / "patch-elf.log")
     # Readelf inspection follows path relocation; all bundled runtimes must be self-contained.
-    shutil.copytree(staged.parent.parent / "include/mpv", stage / "include/mpv")
+    shutil.copytree(mpv / "include/mpv", stage / "include/mpv")
     (stage / "licenses").mkdir()
     for name in ("LICENSE.LGPL", "LICENSE.GPL"):
         shutil.copy2(mpv / name, stage / "licenses/mpv-" + name)
