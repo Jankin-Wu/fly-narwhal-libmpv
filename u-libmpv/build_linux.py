@@ -102,6 +102,15 @@ try:
     shutil.copytree(vk_stage / "include", lp / "3rdparty/Vulkan-Headers/include", dirs_exist_ok=True)
     (lp / "3rdparty/Vulkan-Headers/registry").mkdir()
     shutil.copy2(vk_stage / "registry/vk.xml", lp / "3rdparty/Vulkan-Headers/registry/vk.xml")
+    # Ubuntu 24.04's loader package only advertises Vulkan 1.3; compile mpv
+    # against the pinned 1.4 headers while still linking the host libvulkan.
+    (b.pkgdir / "vulkan.pc").write_text(
+        "prefix=/usr/include\nlibdir=/usr/lib\n"
+        "Name: Vulkan\nDescription: Vulkan loader with pinned 1.4 headers\n"
+        "Version: 1.4.341\n"
+        f"Cflags: -I{lp / '3rdparty/Vulkan-Headers/include'}\n"
+        "Libs: -lvulkan\n"
+    )
 
     def configure_meson(build: Path, src: Path, options: list[str], log: str) -> None:
         b.run(["meson", "setup", str(build), str(src), "--prefix=/staged",
