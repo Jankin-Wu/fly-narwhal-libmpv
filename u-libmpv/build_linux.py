@@ -221,6 +221,7 @@ try:
     system = {"libc.so.6", "libm.so.6", "libdl.so.2", "librt.so.1", "libpthread.so.0", "libresolv.so.2"}
     index = {p.name: p for p in staged.glob("*.so*") if p.is_file() and not p.is_symlink()}
     index.update({p.name: p.resolve() for p in staged.glob("*.so*") if p.is_symlink()})
+    index.update({p.name: p.resolve() for p in (lp_prefix / "lib").glob("libplacebo.so*") if p.exists()})
     seen = set()
     queue = sorted(wanted - system)
     while queue:
