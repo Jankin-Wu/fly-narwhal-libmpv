@@ -121,32 +121,26 @@ try:
 
     # Export the freshly built libplacebo to the system pkg-config search path.
     b.env["DESTDIR"] = str(b.prefix)
-    configure_meson(work / "placebo-build", lp, ["-Ddemos=false", "-Dtests=false",
-                    "-Dglslang=disabled", "-Dopengl=enabled", "-Dvulkan=enabled",
-                    "-Dshaderc=enabled", "-Dd3d11=disabled", "-Dlcms=enabled"],
-                    "configure-libplacebo.log")
-    # DESTDIR install puts Debian pkg-config metadata in lib/.../pkgconfig; export
-    # this staged package so mpv uses our build with the shared libplacebo patch.
-    staged_usr = b.prefix / "staged/usr" if (b.prefix / "staged/usr").exists() else b.prefix / "staged"
-    pcs = list(staged_usr.rglob("libplacebo.pc"))
-    if len(pcs) != 1:
-        raise SystemExit(f"expected one libplacebo.pc beneath {staged_usr}, got {pcs}")
-    # Meson records the configured prefix even under DESTDIR; point the
-    # exported libplacebo.pc at our staged headers and library instead.
-    for stage_prefix in (b.prefix, b.prefix / "staged/usr", b.prefix / "staged"):
-        if not (stage_prefix / "include/libplacebo").is_dir():
-            continue
-        (b.pkgdir / "libplacebo.pc").write_text(
-            "prefix=/staged\nlibdir=/staged/lib\nincludedir=${prefix}/include\n\n"
-            f"Name: libplacebo\nDescription: Reusable library for GPU-accelerated video/image rendering\n\n"
-            "Version: " + pin["libplaceboVersion"] + "\n"
-            "Libs: -L${libdir} -lplacebo\n"
-            "Cflags: -I${includedir}\n"
-            "pl_has_opengl=1\npl_has_vulkan=1\npl_has_shaderc=1\npl_has_d3d11=0\npl_has_lcms=1\n"
-        )
-        break
-    else:
-        raise SystemExit("libplacebo headers were not installed")
+    lp_prefix = work / "lp-export"
+    b.run(["meson", "setup", str(work / "placebo-build"), str(lp), "--prefix=/staged",
+           "--libdir=lib", "--buildtype=release", "--wrap-mode=nodownload",
+           "-Ddemos=false", "-Dtests=false", "-Dglslang=disabled", "-Dopengl=enabled",
+           "-Dvulkan=enabled", "-Dshaderc=enabled", "-Dd3d11=disabled", "-Dlcms=enabled"],
+          cwd=work, log=work / "configure-libplacebo.log")
+    b.run(["ninja", "-C", str(work / "placebo-build"), "-j", str(os.cpu_count() or 2)],
+          cwd=work, log=work / "configure-libplacebo.log-build.log")
+    b.run(["meson", "install", "-C", str(work / "placebo-build"), "--destdir", str(lp_prefix)],
+          cwd=work, log=work / "install-libplacebo.log")
+    # The staged export lives in a stable path beyond DESTDIR=/staged so mpv
+    # resolves headers and the shared library from our patched libplacebo build.
+    (b.pkgdir / "libplacebo.pc").write_text(
+        f"prefix={lp_prefix}\nlibdir=${{prefix}}/lib\nincludedir=${{prefix}}/include\n\n"
+        "Name: libplacebo\nDescription: Reusable library for GPU-accelerated video/image rendering\n\n"
+        f"Version: {pin['libplaceboVersion']}\n"
+        "Libs: -L${libdir} -lplacebo\n"
+        "Cflags: -I${includedir}\n"
+        "pl_has_opengl=1\npl_has_vulkan=1\npl_has_shaderc=1\npl_has_d3d11=0\npl_has_lcms=1\n"
+    )
     flags = [
         "-Dlibmpv=true", "-Dcplayer=false", "-Dtests=false", "-Dmanpage-build=disabled",
         "-Dhtml-build=disabled", "-Dpdf-build=disabled", "-Diconv=enabled", "-Duchardet=enabled",
