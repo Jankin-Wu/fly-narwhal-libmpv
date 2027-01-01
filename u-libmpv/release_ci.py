@@ -78,7 +78,10 @@ def collect(sources: Path, dist: Path) -> None:
         assert work.is_file(), f"missing source-built archive {work}"
         expected_sidecar = f"{sha(work)}  {name}"
         assert (work.parent / f"{name}.sha256").read_text().strip() == expected_sidecar, name
-        sidecar = work.parent / f"{name}.manifest.json"
+        sidecar = work.parent / (
+            f"libmpv-xcframeworks_{version}-gpu-next.manifest.json"
+            if platform == "macos" else f"{name}.manifest.json"
+        )
         assert sidecar.is_file(), sidecar
         m = json.loads(sidecar.read_text())
         assert m["libplaceboVersion"] == pin["libplaceboVersion"]
