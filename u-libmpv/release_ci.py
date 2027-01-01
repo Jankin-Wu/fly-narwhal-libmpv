@@ -49,9 +49,9 @@ def verify_bundle(root: Path, platform: str, arch: str) -> None:
         assert sha(root / "Mpv.xcframework/macos-arm64_x86_64/Mpv.framework/Versions/A/Mpv") == framework_bins["Mpv"]
         assert (root / "Mpv.xcframework/macos-arm64_x86_64/Mpv.framework/Versions/A/Mpv").is_file()
     else:
-        for path in manifest["sha256"]:
+        for path, digest in manifest["sha256"].items():
             assert "/" not in path and (path.endswith((".dll", ".a", ".so")) or ".so." in path), path
-            p = root / path
+            p = root / ("lib" if platform == "linux" else "") / path
             assert sha(p) == digest, (p, digest)
             if platform == "linux":
                 headers = subprocess.check_output(["readelf", "-d", str(p)], text=True)
