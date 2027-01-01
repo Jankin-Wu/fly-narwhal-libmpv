@@ -1,0 +1,84 @@
+name: Publish unified libmpv gpu-next
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'libmpv-gpunext-[0-9]*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: unified-libmpv-0.8.6
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: libmpv-gpunext-0.8.6
+  MACOS_SOURCE_TAG: libmpv-gpunext-macos-0.8.6
+  WINDOWS_SOURCE_TAG: libmpv-gpunext-windows-0.1.0
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download immutable platform CI release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$RELEASE_TAG" ]]; then
+            echo "::error::Tag must match the pinned RELEASE_TAG"
+            exit 1
+          fi
+          mkdir -p dist
+          gh release download "$MACOS_SOURCE_TAG" -R "$GITHUB_REPOSITORY" -D dist \
+            -p 'libmpv-gpu-next-macos-universal-0.8.6-gpu-next.tar.gz*' \
+            -p 'libmpv-xcframeworks_0.8.6-gpu-next.manifest.json'
+          gh release download "$WINDOWS_SOURCE_TAG" -R "$GITHUB_REPOSITORY" -D dist \
+            -p 'libmpv-gpu-next-windows-x64-0.1.0.7z*' \
+            -p 'libmpv-gpu-next-windows-arm64-0.1.0.7z*'
+
+      - name: Verify pinned archives and platform checksum sidecars
+        shell: bash
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum -c <<'CHECKSUMS'
+          69153cdaf6ccfd39e577f1089f42a9c973e8018f2b3637fd4abbf0c0b4b134c3  libmpv-gpu-next-macos-universal-0.8.6-gpu-next.tar.gz
+          2918314b4ae8214589a449821319337c49acd8a1409060b8b5c2b0f75b96fc71  libmpv-gpu-next-windows-x64-0.1.0.7z
+          d673ffeee85784a7f29c347f76c91f70603ee0e61564044441111172430131e9  libmpv-gpu-next-windows-arm64-0.1.0.7z
+          CHECKSUMS
+          for checksum in ./*.sha256; do
+            sha256sum -c "$checksum"
+          done
+          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 9
+
+      - name: Publish complete release without overwriting existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Create fails if the tag already has a release. Never use --clobber.
+          # Keep the release draft until every platform asset is uploaded.
+          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          Unified libmpv gpu-next dependencies for macOS and Windows native HDR composition.
+
+          This CI release promotes byte-identical, SHA256-verified artifacts from:
+          - macOS universal (arm64 + x86_64): \`$MACOS_SOURCE_TAG\`
+          - Windows x64 + ARM64: \`$WINDOWS_SOURCE_TAG\`
+
+          Platform package versions remain in filenames and manifests; all clients use this single release tag.
+          Source releases were produced by the macOS build and Windows packaging workflows.
+          Archives are not rebuilt or modified during promotion. Existing release assets are never overwritten.
+
+          Publication run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          EOF
+          gh release create "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --draft --latest=false \
+            --title "libmpv gpu-next 0.8.6 (macOS + Windows)" \
+            --notes-file "$RUNNER_TEMP/release-notes.md"
+          gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" dist/*
+          gh release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest=false

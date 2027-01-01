@@ -55,6 +55,30 @@ manifest fields and rollback/clean-build notes.
 macos-gpu-next/scripts/build-macos-gpu-next.sh
 ```
 
+## Unified desktop native HDR release
+
+`Publish unified libmpv gpu-next` (`.github/workflows/unified-libmpv-release.yml`)
+collects the platform CI outputs into **one immutable release**,
+`libmpv-gpunext-0.8.6`. Push that tag on the unified branch to publish it.
+
+- macOS universal: byte-identical archive and sidecars from
+  `libmpv-gpunext-macos-0.8.6` (includes the Apple OpenGL green-frame fix).
+- Windows x64 and ARM64: byte-identical archives and sidecars from
+  `libmpv-gpunext-windows-0.1.0`.
+- All three archives are checked against SHA256 values pinned in the workflow,
+  then the original checksum sidecars are checked too. The CI does not execute
+  downloaded code or recompile/repackage these verified binaries.
+- Publication uses a draft until every asset is uploaded, refuses an existing
+  release, and never overwrites assets or changes the legacy latest release.
+- The client pins this **same tag for both platforms** in
+  `scripts/libmpv/libmpv.lock.json`, retaining per-archive and Windows DLL hashes.
+  Package filenames retain their platform build versions; the unified release
+  version identifies the desktop dependency set, not a shared mpv source version.
+
+For a future dependency set, first produce new platform CI releases, then update
+source tags, asset names, pinned checksums and `RELEASE_TAG` together in the unified
+workflow. Publish a new unified tag; do not replace assets on an existing one.
+
 ## Windows gpu-next libmpv packaging (CI)
 
 The `Package Windows libmpv gpu-next` workflow
