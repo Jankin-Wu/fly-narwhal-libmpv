@@ -197,6 +197,9 @@ unexpected = [n for n in runtime_dlls if not n.lower().startswith((
     "ws2_32.dll", "winmm.dll", "bcrypt.dll", "crypt32.dll", "dwmapi.dll", "comdlg32.dll", "comctl32.dll",
     "shlwapi.dll", "version.dll", "dbghelp.dll", "d3d11.dll", "dxgi.dll", "d3d9.dll", "ddraw.dll", "uxtheme.dll",
     "winspool.drv", "wldap32.dll", "secur32.dll", "ntdll.dll", "api-ms-", "ext-ms-",
+    "avicap32.dll", "avrt.dll", "cfgmgr32.dll", "dwrite.dll", "imm32.dll", "iphlpapi.dll",
+    "opengl32.dll", "rpcrt4.dll", "shcore.dll", "usp10.dll", "wsock32.dll", "d2d1.dll",
+    "ncrypt.dll",
 ))]
 assert not unexpected, unexpected
 (work / "runtime-dlls.txt").write_text("".join(n + "\n" for n in runtime_dlls))
