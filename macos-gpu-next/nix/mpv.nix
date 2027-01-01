@@ -74,8 +74,8 @@ PY
     "-Dspirv-cross=disabled"
     "-Dgl=enabled"
     "-Dplain-gl=enabled"
-    "-Dgl-cocoa=disabled"
-    "-Dvideotoolbox-gl=disabled"
+    "-Dgl-cocoa=enabled"
+    "-Dvideotoolbox-gl=enabled"
     "-Dvulkan=disabled"      # OpenGL-only path; libplacebo OpenGL backend
 
     # --- other VOs / backends disabled (same as upstream) ----------------
@@ -109,7 +109,7 @@ PY
     "-Dxv=disabled"
 
     # --- hwaccel -----------------------------------------------------------
-    "-Dvideotoolbox-pl=enabled"
+    "-Dvideotoolbox-pl=disabled"
     "-Dandroid-media-ndk=disabled"
     "-Dcuda-hwaccel=disabled"
     "-Dcuda-interop=disabled"
