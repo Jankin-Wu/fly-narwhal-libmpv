@@ -157,6 +157,7 @@ run([build_env["FFBUILD_CROSS_PREFIX"] + "dlltool", "-a", "-k",
 for name in windows_system_libraries:
     if name != "user32":
         shutil.copy2(tmp_lib / "libuser32.a", tmp_lib / f"lib{name}.a")
+build_env["LIBRARY_PATH"] = f"{tmp_lib}:{build_env.get('LIBRARY_PATH', '')}"
 mpv_args = [
     "meson", "setup", str(work / "build-mpv"), str(source), "--cross-file", str(cross_file),
     "--buildtype=release", f"--prefix={work / 'staged-mpv'}", "--libdir=lib", "--default-library=shared",
