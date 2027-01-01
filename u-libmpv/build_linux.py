@@ -72,6 +72,7 @@ try:
            "libavcodec-dev", "libavfilter-dev", "libavformat-dev", "libavdevice-dev",
            "libavutil-dev", "libswresample-dev", "libswscale-dev", "libvulkan-dev",
            "libshaderc-dev", "libuchardet-dev", "libdisplay-info-dev",
+           "libgl-dev", "libegl-dev", "libglx-dev",
            "libarchive-dev", "libbluray-dev", "libdvdnav-dev", "libcdio-paranoia-dev",
            "liblcms2-dev", "libzimg-dev", "libjpeg-dev", "libcurl4-openssl-dev",
            "libva-dev", "libpulse-dev", "libpipewire-0.3-dev", "libasound2-dev",
