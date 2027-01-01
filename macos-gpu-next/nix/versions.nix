@@ -38,5 +38,5 @@
 
   # Bundle/version used when packaging the produced XCFrameworks.
   bundleBaseName = "libmpv-xcframeworks";
-  bundleVersion = "0.8.6-gpu-next";
+  bundleVersion = "v0.42.0-105-g37d7b139af-gpu-next";
 }

@@ -6,7 +6,7 @@ on:
       release_tag:
         description: "Fixed release tag to publish the universal archive under"
         required: true
-        default: "libmpv-gpunext-macos-0.8.6"
+        default: "libmpv-v0.42.0-105-g37d7b139af-macos"
       publish_release:
         description: "Publish GitHub Release assets (libmpv dependency package only)"
         type: boolean
@@ -18,13 +18,13 @@ on:
         default: ""
   push:
     tags:
-      - 'libmpv-gpunext-macos-*'
+      - 'libmpv-v*-macos'
 
 permissions:
   contents: write
 
 env:
-  MPV_XCFRAMEWORK_VERSION: 0.8.6-gpu-next
+  MPV_XCFRAMEWORK_VERSION: v0.42.0-105-g37d7b139af-gpu-next
   MIN_OS: '14.0'
 
 jobs:

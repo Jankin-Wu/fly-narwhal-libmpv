@@ -6,11 +6,11 @@ on:
       release_tag:
         description: "Fixed release tag to publish the Windows archives under"
         required: true
-        default: "libmpv-gpunext-windows-0.1.0"
+        default: "libmpv-v0.42.0-321-g26d96d409-windows"
       pkg_version:
         description: "Package version label used in archive filenames"
         required: true
-        default: "0.1.0"
+        default: "v0.42.0-321-g26d96d409"
       publish_release:
         description: "Publish GitHub Release assets (dependency package only)"
         type: boolean
@@ -18,13 +18,13 @@ on:
         default: true
   push:
     tags:
-      - 'libmpv-gpunext-windows-*'
+      - 'libmpv-v*-windows'
 
 permissions:
   contents: write
 
 env:
-  PKG_VERSION: ${{ inputs.pkg_version || '0.1.0' }}
+  PKG_VERSION: ${{ inputs.pkg_version || 'v0.42.0-321-g26d96d409' }}
 
 jobs:
   package:
