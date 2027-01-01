@@ -1,28 +1,14 @@
-# Build the macOS clipboard backend and Cocoa bridge without Swift.
-#
-# At the pinned mpv commit, -Dcocoa=enabled always compiles these Objective-C
-# files and the core calls into the Swift AppHub bridge with HAVE_COCOA;
-# swift.h is generated only when Swift is enabled (-Dswift-build=enabled).
-# Building libmpv with cocoa=enabled and Swift disabled therefore fails.
-#
-# This patch keeps the Swift/GUI implementations when HAVE_SWIFT is set (the
-# normal case), and otherwise provides an equivalent Objective-C
-# NSPasteboard clipboard backend and no-op mpv Swift UI bridge hooks, so
-# cocoa=enabled -Dswift-build=disabled builds and can be embedded without a
-# Swift toolchain. The clipboard fallback mirrors osdep/mac/clipboard.swift:
-# get/set text via NSPasteboard, detect changes by changeCount.
 --- a/player/clipboard/clipboard-mac.m
 +++ b/player/clipboard/clipboard-mac.m
-@@ -16,6 +16,8 @@
-  */
+@@ -18,6 +18,7 @@
+ #include "osdep/mac/compat.h"
  
  #include "clipboard.h"
-+
 +#if HAVE_SWIFT
  #include "osdep/mac/swift.h"
  
  struct clipboard_mac_priv {
-@@ -57,3 +59,74 @@
+@@ -59,3 +60,73 @@
      .get_data = get_data,
      .set_data = set_data,
  };
@@ -96,7 +82,6 @@
 +};
 +
 +#endif /* HAVE_SWIFT */
-+
 --- a/osdep/mac/app_bridge.m
 +++ b/osdep/mac/app_bridge.m
 @@ -169,4 +169,34 @@

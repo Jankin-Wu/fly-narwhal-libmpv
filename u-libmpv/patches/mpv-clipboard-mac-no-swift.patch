@@ -1,0 +1,138 @@
+--- a/player/clipboard/clipboard-mac.m
++++ b/player/clipboard/clipboard-mac.m
+@@ -18,6 +18,7 @@
+ #include "osdep/mac/compat.h"
+ 
+ #include "clipboard.h"
++#if HAVE_SWIFT
+ #include "osdep/mac/swift.h"
+ 
+ struct clipboard_mac_priv {
+@@ -59,3 +60,73 @@
+     .get_data = get_data,
+     .set_data = set_data,
+ };
++
++#else /* !HAVE_SWIFT */
++
++#import <AppKit/AppKit.h>
++
++#include "ta/ta_talloc.h"
++
++struct clipboard_mac_priv {
++    NSInteger change_count;
++};
++
++static NSPasteboard *get_pasteboard(void)
++{
++    return [NSPasteboard generalPasteboard];
++}
++
++static int init(struct clipboard_ctx *cl, struct clipboard_init_params *params)
++{
++    struct clipboard_mac_priv *p = cl->priv = talloc_zero(NULL, struct clipboard_mac_priv);
++    p->change_count = [get_pasteboard() changeCount];
++    return CLIPBOARD_SUCCESS;
++}
++
++static bool data_changed(struct clipboard_ctx *cl)
++{
++    struct clipboard_mac_priv *p = cl->priv;
++    NSInteger current = [get_pasteboard() changeCount];
++    if (current != p->change_count) {
++        p->change_count = current;
++        return true;
++    }
++    return false;
++}
++
++static int get_data(struct clipboard_ctx *cl, struct clipboard_access_params *params,
++                    struct clipboard_data *out, void *talloc_ctx)
++{
++    if (params->type != CLIPBOARD_DATA_TEXT)
++        return CLIPBOARD_FAILED;
++
++    NSString *string = [get_pasteboard() stringForType:NSPasteboardTypeString];
++    const char *utf8 = string ? [string UTF8String] : "";
++    out->type = CLIPBOARD_DATA_TEXT;
++    out->u.text = ta_xstrdup(talloc_ctx, utf8 ? utf8 : "");
++    return CLIPBOARD_SUCCESS;
++}
++
++static int set_data(struct clipboard_ctx *cl, struct clipboard_access_params *params,
++                    struct clipboard_data *data)
++{
++    if (params->type != CLIPBOARD_DATA_TEXT || data->type != CLIPBOARD_DATA_TEXT)
++        return CLIPBOARD_FAILED;
++
++    NSString *string = [NSString stringWithUTF8String:data->u.text ? data->u.text : ""];
++    NSPasteboard *pasteboard = get_pasteboard();
++    [pasteboard clearContents];
++    [pasteboard setString:string ? string : @"" forType:NSPasteboardTypeString];
++    return CLIPBOARD_SUCCESS;
++}
++
++const struct clipboard_backend clipboard_backend_mac = {
++    .name = "mac",
++    .desc = "macOS clipboard (Objective-C)",
++    .init = init,
++    .data_changed = data_changed,
++    .get_data = get_data,
++    .set_data = set_data,
++};
++
++#endif /* HAVE_SWIFT */
+--- a/osdep/mac/app_bridge.m
++++ b/osdep/mac/app_bridge.m
+@@ -169,4 +169,34 @@
+ {
+     return [(Application *)[Application sharedApplication] main:argc :argv];
+ }
++#else
++/* libmpv embedders that do not use mpv's Swift/Cocoa player bridge. */
++void cocoa_init_media_keys(void)
++{
++}
++
++void cocoa_uninit_media_keys(void)
++{
++}
++
++void cocoa_set_input_context(struct input_ctx *input_context)
++{
++    (void)input_context;
++}
++
++void cocoa_set_mpv_handle(struct mpv_handle *ctx)
++{
++    (void)ctx;
++}
++
++void cocoa_init_cocoa_cb(void)
++{
++}
++
++int cocoa_main(int argc, char *argv[])
++{
++    (void)argc;
++    (void)argv;
++    return 1;
++}
+ #endif
+--- a/player/main.c	2026-12-28 05:19:30
++++ b/player/main.c	2026-12-28 05:19:30
+@@ -418,9 +418,14 @@
+     MP_STATS(mpctx, "start init");
+ 
+ #if HAVE_COCOA
++    /* The Swift/Cocoa AppHub owns this client and pumps it. Without Swift
++       nothing would ever call mpv_wait_event() on it, leaving mpv's
++       "wait for all clients" startup handshake stuck forever. */
++#if HAVE_SWIFT
+     mpv_handle *ctx = mp_new_client(mpctx->clients, "mac");
+     cocoa_set_mpv_handle(ctx);
+ #endif
++#endif
+ 
+ #if HAVE_WIN32_SMTC
+     mp_smtc_init(mp_new_weak_client(mpctx->clients, "SystemMediaTransportControls"));

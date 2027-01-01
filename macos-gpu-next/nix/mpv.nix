@@ -1,36 +1,34 @@
-# libmpv build with libplacebo/OpenGL (gpu-next renderer) for macOS arm64.
+# libmpv + libplacebo shared-source macOS slice (arm64 or x86_64).
 #
-# Adapted from media-kit/libmpv-darwin-build's nix/packages/mk-pkg-mpv (see
-# ./upstream). Differences from upstream:
-#   - mpv source is the pinned commit (versions.mpvCommit) that contains
-#     PR #18845 (MPV_RENDER_PARAM_RENDERER, client API 2.7), not v0.36.0.
-#   - libplacebo is enabled (upstream disables it), with the OpenGL backend.
-#   - plain-gl + gl are enabled so the libmpv render API can use OpenGL
-#     render contexts with the gpu-next backend.
-#   - the nixpkgs stdenv toolchain is used (Apple SDK via nixpkgs' darwin
-#     support) instead of a host Xcode.app dependency, so the build is
-#     reproducible and sandbox-friendly.
-#   - the mpv-fix-missing-objc patch is applied (still required at the pinned
-#     commit: cocoa block has no add_languages('objc')).
+# The source pin is checked in versions.nix. Canonical u-libmpv patches are
+# mirrored into the flake tree for pure evaluation. We keep libmpv enabled,
+# disable the Cocoa player, and apply the shared source patches on every build.
 {
   pkgs,
   lib,
   mpvSource,
   versions,
+  mpvPatches,
+  libplaceboPatch,
 }:
 
 let
-  upstreamPatches = ../upstream/patches;
-
-  patchedSource = pkgs.runCommand "mpv-source-${versions.mpvCommit}" { nativeBuildInputs = [ pkgs.patch ]; } ''
+  patchedSource = pkgs.runCommand "mpv-source-${versions.mpvCommit}" { nativeBuildInputs = [ pkgs.patch pkgs.python3 ]; } ''
     mkdir -p $out
     cp -r ${mpvSource}/. $out/
     chmod -R u+w $out
     cd $out
-    patch -p1 < ${upstreamPatches}/mpv-fix-missing-objc.patch
-    patch -p1 < ${../patches}/mpv-clipboard-mac-no-swift.patch
-    patch -p1 < ${../patches}/mpv-gpu-next-sync-osd-upload.patch
-    patch -p1 < ${../patches}/mpv-gpu-next-sync-video-upload.patch
+    for patch_file in ${mpvPatches}/mpv-*.patch; do
+      patch --batch --forward --fuzz=0 -p1 < "$patch_file"
+    done
+    python3 - "$out/common/version.h.in" <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+s = p.read_text()
+assert s.count('"@VERSION@"') == 1
+p.write_text(s.replace('"@VERSION@"', '"${versions.mpvVersion}"'))
+PY
     chmod -R u+w $out
     # let the downstream meson build copy the tree into a writable work dir
     chmod -R a+rX $out
@@ -46,8 +44,8 @@ let
     "-Dlibmpv=true"
     "-Dcplayer=false"
     "-Dgpl=false"
-    "-Dbuild-date=true"
     "-Dtests=false"
+    "-Dbuild-date=false"
     "-Dmanpage-build=disabled"
     "-Dhtml-build=disabled"
     "-Dpdf-build=disabled"
@@ -69,7 +67,6 @@ let
     "-Dsdl2-video=disabled"
     "-Dsdl2-audio=disabled"
     "-Dcplugins=disabled"
-    "-Dpthread-debug=disabled"
     "-Dvector=disabled"
 
     # --- libplacebo / GPU rendering (the new part) ----------------------
@@ -114,7 +111,7 @@ let
     "-Dxv=disabled"
 
     # --- hwaccel -----------------------------------------------------------
-    "-Dvideotoolbox-pl=disabled"
+    "-Dvideotoolbox-pl=enabled"
     "-Dandroid-media-ndk=disabled"
     "-Dcuda-hwaccel=disabled"
     "-Dcuda-interop=disabled"
@@ -138,7 +135,7 @@ let
     "-Dwasapi=disabled"
 
     # --- macOS specific ------------------------------------------------------
-    "-Dcocoa=enabled"
+    "-Dcocoa=disabled"
     "-Dmacos-cocoa-cb=disabled"
     "-Dmacos-media-player=disabled"
     "-Dmacos-touchbar=disabled"
@@ -165,7 +162,7 @@ pkgs.stdenv.mkDerivation {
   ];
 
   buildInputs = [
-    (import ./libplacebo.nix { inherit pkgs lib versions; })
+    (import ./libplacebo.nix { inherit pkgs lib versions libplaceboPatch; })
     pkgs.ffmpeg
     pkgs.libass
     pkgs.libuchardet

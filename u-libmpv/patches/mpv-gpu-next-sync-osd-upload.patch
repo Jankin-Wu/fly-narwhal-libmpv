@@ -1,0 +1,17 @@
+--- a/video/out/gpu_next/video.c	2026-12-28 10:33:11
++++ b/video/out/gpu_next/video.c	2026-12-28 10:33:11
+@@ -367,10 +367,14 @@
+         .ptr        = item->packed->planes[0],
+     };
+     // Keep the image alive until it's fully read.
++    // Apple's OpenGL implementation corrupts overlay textures when uploaded
++    // through libplacebo's asynchronous PBO path, so upload synchronously.
++#ifndef __APPLE__
+     if (p->gpu->limits.callbacks) {
+         upload_params.callback = talloc_free;
+         upload_params.priv = mp_image_new_ref(item->packed);
+     }
++#endif
+     if (!pl_tex_upload(p->gpu, &upload_params)) {
+         MP_ERR(p, "Failed uploading OSD texture!\n");
+         talloc_free(upload_params.priv);

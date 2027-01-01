@@ -58,26 +58,28 @@ macos-gpu-next/scripts/build-macos-gpu-next.sh
 ## Unified desktop native HDR release
 
 `Publish unified libmpv gpu-next` (`.github/workflows/unified-libmpv-release.yml`)
-collects the platform CI outputs into **one immutable release**,
-`libmpv-gpunext-0.8.6`. Push that tag on the unified branch to publish it.
+builds **one release** for Windows x64/ARM64, macOS arm64/x86_64, and Linux
+x64/ARM64 from the pinned mpv source and patch digests in
+[`u-libmpv/source.json`](./u-libmpv/source.json). The release tag is
+`libmpv-v0.42.0-324-g0cc359ce9b`; pushing that tag (or manually dispatching
+the workflow with the same `release_tag`) starts the build.
 
-- macOS universal: byte-identical archive and sidecars from
-  `libmpv-gpunext-macos-0.8.6` (includes the Apple OpenGL green-frame fix).
-- Windows x64 and ARM64: byte-identical archives and sidecars from
-  `libmpv-gpunext-windows-0.1.0`.
-- All three archives are checked against SHA256 values pinned in the workflow,
-  then the original checksum sidecars are checked too. The CI does not execute
-  downloaded code or recompile/repackage these verified binaries.
-- Publication uses a draft until every asset is uploaded, refuses an existing
-  release, and never overwrites assets or changes the legacy latest release.
-- The client pins this **same tag for both platforms** in
-  `scripts/libmpv/libmpv.lock.json`, retaining per-archive and Windows DLL hashes.
-  Package filenames retain their platform build versions; the unified release
-  version identifies the desktop dependency set, not a shared mpv source version.
+- Windows compiles patched mpv and libplacebo in the matching FFmpeg-Builds
+  toolchain image; Linux builds both from source on Ubuntu 24.04; macOS builds
+  patched mpv and libplacebo through Nix on both slices and merges the
+  XCFrameworks.
+- The release job validates every archive, manifest, SHA256 sidecar, and
+  source build record before creating the GitHub Release. It refuses to
+  replace existing assets and never changes the legacy `latest` release.
+- The client pins this tag for **all three desktops** in
+  `scripts/libmpv/libmpv.lock.json`. The per-platform manifests expose the same
+  mpv commit, source archive digest, libplacebo version, and patch digests.
+- The older macOS and Windows packaging workflows are legacy paths for
+  historical releases; the unified workflow does not promote their outputs.
 
-For a future dependency set, first produce new platform CI releases, then update
-source tags, asset names, pinned checksums and `RELEASE_TAG` together in the unified
-workflow. Publish a new unified tag; do not replace assets on an existing one.
+For a later upstream bump, update the pinned sources, patch copies and
+digests, then produce a new release tag. Do not replace assets on an existing
+release.
 
 ## Windows gpu-next libmpv packaging (CI)
 

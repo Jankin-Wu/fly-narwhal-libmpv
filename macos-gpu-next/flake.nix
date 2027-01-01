@@ -1,10 +1,10 @@
-# macOS arm64 libmpv + libplacebo OpenGL (gpu-next) build pipeline.
+# macOS arm64/x86_64 libmpv + libplacebo OpenGL (gpu-next) build pipeline.
 #
 # Adapted from media-kit/libmpv-darwin-build @ 975ffccdb1ee (vendored under
 # ./upstream, see ./docs/upstream-framework.md). Unlike upstream's nixpkgs
 # pin (24.11 era, libplacebo < 7.387), this flake pins a current nixpkgs
 # snapshot whose libplacebo is 7.387.0 (the exact minimum mpv requires).
-# Only the aarch64-darwin slice is built here; x86_64 is deferred.
+# Each Linux-hosted runner builds its native macOS slice; the universal merge happens later.
 #
 # Two stages:
 #   1. Nix builds arm64 libmpv + dependency dylibs (`packages.libs`).
@@ -15,7 +15,7 @@
 #
 # Inputs:
 #   nixpkgs is pinned to nixpkgs-26.05-darwin (2709090f, supports arm64 + x86_64).
-#   Offline/mirror-limited: pass `--override-input nixpkgs path:/path/to/nixpkgs`.
+#   The patched sources come from u-libmpv/source.json (mirrored in ./patches).
 {
   description = "macOS arm64 libmpv + libplacebo OpenGL (gpu-next) XCFramework bundle";
 
@@ -42,11 +42,13 @@
         sha256 = versions.mpvSourceHash;
       };
 
-      libplacebo = import ./nix/libplacebo.nix { inherit pkgs lib versions; };
+      libplaceboPatch = ./patches/u-libmpv/libplacebo-rect-texturesize.patch;
+      mpvPatches = ./patches;
+      libplacebo = import ./nix/libplacebo.nix { inherit pkgs lib versions libplaceboPatch; };
       deps = import ./nix/deps.nix { inherit pkgs lib versions; };
 
       mpv = import ./nix/mpv.nix {
-        inherit pkgs lib mpvSource versions;
+        inherit pkgs lib mpvSource versions mpvPatches libplaceboPatch;
       };
 
       # Stage-1 output: every arm64 dylib that must be bundled, plus mpv headers.

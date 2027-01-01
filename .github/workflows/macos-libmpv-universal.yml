@@ -5,13 +5,13 @@ on:
     inputs:
       release_tag:
         description: "Fixed release tag to publish the universal archive under"
-        required: true
+        required: false
         default: "libmpv-v0.42.0-105-g37d7b139af-macos"
       publish_release:
         description: "Publish GitHub Release assets (libmpv dependency package only)"
         type: boolean
-        required: true
-        default: true
+        required: false
+        default: false
       reuse_slice_run_id:
         description: "Optional existing run ID to reuse prebuilt slice artifacts from (skips build-slice)"
         required: false
