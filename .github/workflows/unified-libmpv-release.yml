@@ -39,12 +39,12 @@ jobs:
           python3 -B u-libmpv/source.py u-libmpv/source.json verify-pins --tag "$REQUESTED_TAG" >/dev/null
           python3 -B - <<'PY'
           import json
-          import subprocess
+          import os
           from pathlib import Path
           d = json.loads(Path('u-libmpv/source.json').read_text())
-          subprocess.run(['git', 'cat-file', '-e', f'{d["mpvCommit"]}^{{commit}}'], check=True)
-          if __import__('os').environ['GITHUB_REF_TYPE'] == 'tag':
-              assert __import__('os').environ['GITHUB_REF_NAME'] == d['releaseTag']
+          assert d['mpvVersion'].endswith('-g' + d['mpvCommit'][:10]), d['mpvVersion']
+          if os.environ['GITHUB_REF_TYPE'] == 'tag':
+              assert os.environ['GITHUB_REF_NAME'] == d['releaseTag']
           for p in Path('macos-gpu-next/patches').glob('mpv-*.patch'):
               assert p.read_bytes() == (Path('u-libmpv/patches') / p.name).read_bytes(), p
           assert Path('macos-gpu-next/patches/u-libmpv/libplacebo-rect-texturesize.patch').read_bytes() == Path('u-libmpv/patches/libplacebo-rect-texturesize.patch').read_bytes()
