@@ -142,6 +142,7 @@ try:
             "Version: " + pin["libplaceboVersion"] + "\n"
             "Libs: -L${libdir} -lplacebo\n"
             "Cflags: -I${includedir}\n"
+            "pl_has_opengl=1\npl_has_vulkan=1\npl_has_shaderc=1\npl_has_d3d11=0\npl_has_lcms=1\n"
         )
         break
     else:
