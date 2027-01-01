@@ -171,9 +171,9 @@ mpv_args = [
     "-Dshaderc=enabled", "-Dspirv-cross=enabled", "-Dtests=false", "-Duchardet=disabled",
     "-Dlibarchive=disabled", "-Dlibbluray=disabled", "-Ddvdnav=disabled", "-Dsubrandr=disabled",
     "-Dlcms2=disabled", "-Dzimg=disabled", "-Dopenal=disabled", "-Dvapoursynth=disabled",
-    "-Dc_link_args=" + build_env.get("FF_LIBS", "") + " -L" + str(tmp_lib) + " -L" + str(libs) + "/lib -liconv",
-    "-Dcpp_link_args=" + build_env.get("FF_LIBS", "") + " -L" + str(tmp_lib) + " -L" + str(libs) + "/lib -liconv",
-    "-Dc_args=-L" + str(tmp_lib) + " -L" + str(libs) + "/lib",
+    "-Dc_link_args=" + build_env.get("FF_LIBS", "") + " -L" + str(tmp_lib) + " -L" + str(libs) + "/lib -L" + str(prefix) + "/lib -liconv",
+    "-Dcpp_link_args=" + build_env.get("FF_LIBS", "") + " -L" + str(tmp_lib) + " -L" + str(libs) + "/lib -L" + str(prefix) + "/lib -liconv",
+    "-Dc_args=-L" + str(tmp_lib) + " -L" + str(libs) + "/lib -L" + str(prefix) + "/lib",
 ]
 try:
     run(mpv_args, env=build_env, log=work / "configure-mpv.log")
