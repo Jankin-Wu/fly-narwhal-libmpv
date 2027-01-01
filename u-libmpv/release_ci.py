@@ -112,7 +112,7 @@ def verify_dist(dist: Path) -> None:
     assert release["patches"] == pin["patches"] and len(release["assets"]) == len(assets)
     assert {a["name"] for a in release["assets"]} == {name for _, name in assets}
     assert len(list(dist.glob("*.sha256"))) == 5
-    assert len(list(dist.glob("*.manifest.json"))) == 6
+    assert len(list(dist.glob("*.manifest.json"))) == 5
     for a in release["assets"]:
         p = dist / a["name"]
         assert sha(p) == a["sha256"]
