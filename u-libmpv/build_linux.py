@@ -257,7 +257,7 @@ try:
     shutil.copy2(lp / "LICENSE", stage / "licenses/libplacebo-LICENSE")
     assert (mpv / "common/version.h.in").read_text().count(f'"{pin["mpvVersion"]}"') == 1
     version = b.run(["strings", str(libdir / "libmpv.so.2")], cwd=work, log=work / "version.log")
-    assert pin["mpvVersion"] in version.splitlines(), "compiled mpv version differs from lock"
+    assert f"mpv {pin['mpvVersion']}" in version.splitlines(), (version, pin["mpvVersion"])
     syms = b.run(["nm", "-D", "--defined-only", str(libdir / "libmpv.so.2")], cwd=work, log=work / "nm.log")
     assert all(s in syms for s in ("mpv_create", "mpv_client_api_version", "mpv_render_context_create"))
     # Resolve all checked-in runtime dependencies from the bundle, not from
