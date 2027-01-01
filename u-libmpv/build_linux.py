@@ -131,12 +131,35 @@ try:
           cwd=work, log=work / "configure-libplacebo.log-build.log")
     b.run(["meson", "install", "-C", str(work / "placebo-build"), "--destdir", str(lp_prefix)],
           cwd=work, log=work / "install-libplacebo.log")
+    # Meson's DESTDIR layout puts libraries under <destdir>/<prefix>/lib.
+    # Flatten that stage into a predictable prefix for mpv and later closure copying.
+    staged_lib = next(
+        (p for p in lp_prefix.rglob("libplacebo.so*") if p.is_file() or p.is_symlink()),
+        None,
+    )
+    if staged_lib is None:
+        raise SystemExit(f"missing installed libplacebo.so beneath {lp_prefix}")
+    (lp_prefix / "lib").mkdir(exist_ok=True)
+    for item in staged_lib.parent.glob("libplacebo.so*"):
+        dst = lp_prefix / "lib" / item.name
+        if dst.exists() or dst.is_symlink():
+            continue
+        if item.is_symlink():
+            dst.symlink_to(item.resolve().relative_to(item.parent.resolve()))
+        else:
+            shutil.copy2(item, dst)
+    if not (lp_prefix / "lib/libplacebo.so").exists():
+        fallback = lp_prefix / "lib" / staged_lib.name
+        if fallback.exists():
+            fallback.symlink_to(staged_lib.name)
+        else:
+            raise SystemExit(f"libplacebo.so symlink missing beneath {lp_prefix}")
     # Some Meson releases do not copy public headers into a custom DESTDIR.
     # Export the source headers and generated config explicitly, and reject a
     # build whose public header cannot actually be found by the compiler.
-    installed_lp = next(lp_prefix.rglob("libplacebo.pc"), None)
-    if installed_lp is None:
-        raise SystemExit(f"missing installed libplacebo.pc beneath {lp_prefix}")
+    if not (lp_prefix / "include/libplacebo").is_dir():
+        (lp_prefix / "include").mkdir(exist_ok=True)
+        shutil.copytree(lp / "src/include/libplacebo", lp_prefix / "include/libplacebo")
     staged_include = lp_prefix / "include/libplacebo"
     if not (staged_include / "colorspace.h").is_file():
         shutil.copytree(lp / "src/include/libplacebo", staged_include, dirs_exist_ok=True)
