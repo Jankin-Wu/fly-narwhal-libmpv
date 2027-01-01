@@ -255,6 +255,7 @@ try:
     for name in ("LICENSE.LGPL", "LICENSE.GPL"):
         shutil.copy2(mpv / name, stage / "licenses" / ("mpv-" + name))
     shutil.copy2(lp / "LICENSE", stage / "licenses/libplacebo-LICENSE")
+    assert (mpv / "common/version.h.in").read_text().count(f'"{pin["mpvVersion"]}"') == 1
     version = b.run(["strings", str(libdir / "libmpv.so.2")], cwd=work, log=work / "version.log")
     assert pin["mpvVersion"] in version.splitlines(), "compiled mpv version differs from lock"
     syms = b.run(["nm", "-D", "--defined-only", str(libdir / "libmpv.so.2")], cwd=work, log=work / "nm.log")
