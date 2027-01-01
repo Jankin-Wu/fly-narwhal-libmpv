@@ -144,6 +144,19 @@ build_env.update(
     FF_LDEXEFLAGS=os.environ.get("FF_LDEXEFLAGS", ""),
     FF_LIBS=os.environ.get("FF_LIBS", ""),
 )
+# FFmpeg-Builds removes DLL import libraries from the compiler sysroot, but
+# Meson's find_library probe does not use the per-target link args. Give it
+# empty import stubs for the Windows system libraries mpv links at runtime.
+windows_system_libraries = ("avrt", "dwmapi", "gdi32", "imm32", "ole32", "pathcch",
+                            "shcore", "user32", "uuid", "uxtheme", "version", "winmm")
+tmp_lib = work / "windows-system-imports"
+tmp_lib.mkdir()
+(tmp_lib / "link.def").write_text("".join(f"LIBRARY {name}.dll\n" for name in windows_system_libraries))
+run([build_env["FFBUILD_CROSS_PREFIX"] + "dlltool", "-a", "-k",
+     "-d", str(tmp_lib / "link.def"), "-l", str(tmp_lib / "libuser32.a")], env=build_env)
+for name in windows_system_libraries:
+    if name != "user32":
+        shutil.copy2(tmp_lib / "libuser32.a", tmp_lib / f"lib{name}.a")
 mpv_args = [
     "meson", "setup", str(work / "build-mpv"), str(source), "--cross-file", str(cross_file),
     "--buildtype=release", f"--prefix={work / 'staged-mpv'}", "--libdir=lib", "--default-library=shared",
@@ -154,8 +167,8 @@ mpv_args = [
     "-Dshaderc=enabled", "-Dspirv-cross=enabled", "-Dtests=false", "-Duchardet=disabled",
     "-Dlibarchive=disabled", "-Dlibbluray=disabled", "-Ddvdnav=disabled", "-Dsubrandr=disabled",
     "-Dlcms2=disabled", "-Dzimg=disabled", "-Dopenal=disabled", "-Dvapoursynth=disabled",
-    "-Dc_link_args=" + build_env.get("FF_LIBS", "") + " -L" + str(libs) + "/lib -liconv",
-    "-Dcpp_link_args=" + build_env.get("FF_LIBS", "") + " -L" + str(libs) + "/lib -liconv",
+    "-Dc_link_args=" + build_env.get("FF_LIBS", "") + " -L" + str(tmp_lib) + " -L" + str(libs) + "/lib -liconv",
+    "-Dcpp_link_args=" + build_env.get("FF_LIBS", "") + " -L" + str(tmp_lib) + " -L" + str(libs) + "/lib -liconv",
 ]
 run(mpv_args, env=build_env, log=work / "configure-mpv.log")
 run(["ninja", "-C", str(work / "build-mpv"), "-j", str(os.cpu_count() or 2)],

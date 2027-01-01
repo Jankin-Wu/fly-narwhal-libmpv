@@ -48,7 +48,7 @@ class Build:
 
 
 
-work = Path(tempfile.mkdtemp(prefix="libmpv-source-"))
+work = Path(tempfile.mkdtemp(prefix="libmpv-source-", dir=stage.parent))
 b = Build(work)
 sources = work / "sources"
 sources.mkdir()
@@ -269,9 +269,13 @@ try:
     libmpv_header = (stage / "include/mpv/client.h").read_text()
     api = re.search(r"MPV_CLIENT_API_VERSION\s+MPV_MAKE_VERSION\((\d+), (\d+)\)", libmpv_header)
     assert api and int(api.group(1)) >= 2
+    bundle = stage / f"libmpv-xcframeworks_{pin['mpvVersion']}-gpu-next"
+    bundle.mkdir()
+    for name in ("include", "lib", "licenses"):
+        (stage / name).rename(bundle / name)
     manifest = {
         "schemaVersion": 1, "platform": "linux", "arch": arch, "packageVersion": pin["mpvVersion"],
-        "bundle": f"libmpv-xcframeworks_{pin['mpvVersion']}-gpu-next",
+        "bundle": bundle.name,
         "architectures": ["x86_64" if arch == "x64" else "aarch64"],
         "mpvCommit": pin["mpvCommit"], "mpvVersion": pin["mpvVersion"],
         "clientApiVersion": ".".join(api.groups()), "gpl": True,
@@ -283,7 +287,9 @@ try:
         "patches": pin["patches"],
         "sha256": {name: sha(libdir / name) for name in sorted(p.name for p in libdir.iterdir())},
     }
-    (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    manifest_text = json.dumps(manifest, indent=2) + "\n"
+    (stage / "manifest.json").write_text(manifest_text)
+    (bundle / "manifest.json").write_text(manifest_text)
     print(f"built {manifest['bundle']}, {len(manifest['sha256'])} bundled shared objects")
 finally:
     shutil.rmtree(work, ignore_errors=True)
