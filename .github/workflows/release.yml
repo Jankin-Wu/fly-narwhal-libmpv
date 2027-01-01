@@ -28,6 +28,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          make_latest: true
           files: |
             mpv-dev-x86_64.7z
             mpv-dev-aarch64.7z
