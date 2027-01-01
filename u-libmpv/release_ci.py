@@ -74,7 +74,11 @@ def collect(sources: Path, dist: Path) -> None:
     dist.mkdir(exist_ok=True)
     results = []
     for platform, name in assets:
-        work = sources / platform / name
+        arch = "arm64" if "-arm64-" in name else "x64"
+        if platform in ("windows", "linux"):
+            work = sources / f"{platform}-{arch}" / name
+        else:
+            work = sources / platform / name
         assert work.is_file(), f"missing source-built archive {work}"
         expected_sidecar = f"{sha(work)}  {name}"
         assert (work.parent / f"{name}.sha256").read_text().strip() == expected_sidecar, name
