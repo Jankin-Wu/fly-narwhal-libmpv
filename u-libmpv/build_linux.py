@@ -131,9 +131,21 @@ try:
     pcs = list(staged_usr.rglob("libplacebo.pc"))
     if len(pcs) != 1:
         raise SystemExit(f"expected one libplacebo.pc beneath {staged_usr}, got {pcs}")
-    pc = pcs[0]
-    b.pkgdir.mkdir(exist_ok=True)
-    shutil.copy2(pc, b.pkgdir / pc.name)
+    # Meson records the configured prefix even under DESTDIR; point the
+    # exported libplacebo.pc at our staged headers and library instead.
+    for stage_prefix in (b.prefix, b.prefix / "staged/usr", b.prefix / "staged"):
+        if not (stage_prefix / "include/libplacebo").is_dir():
+            continue
+        (b.pkgdir / "libplacebo.pc").write_text(
+            "prefix=/staged\nlibdir=/staged/lib\nincludedir=${prefix}/include\n\n"
+            f"Name: libplacebo\nDescription: Reusable library for GPU-accelerated video/image rendering\n\n"
+            "Version: " + pin["libplaceboVersion"] + "\n"
+            "Libs: -L${libdir} -lplacebo\n"
+            "Cflags: -I${includedir}\n"
+        )
+        break
+    else:
+        raise SystemExit("libplacebo headers were not installed")
     flags = [
         "-Dlibmpv=true", "-Dcplayer=false", "-Dtests=false", "-Dmanpage-build=disabled",
         "-Dhtml-build=disabled", "-Dpdf-build=disabled", "-Diconv=enabled", "-Duchardet=enabled",
