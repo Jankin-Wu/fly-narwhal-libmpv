@@ -35,7 +35,7 @@ class Build:
         self.pkgdir.mkdir()
         self.env = os.environ | {
             "PKG_CONFIG_PATH": str(self.pkgdir),
-            "PKG_CONFIG_LIBDIR": str(self.pkgdir),
+            "PKG_CONFIG_LIBDIR": f"{self.pkgdir}:/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig",
         }
 
     def run(self, cmd: list[str], *, cwd: Path, log: Path) -> str:

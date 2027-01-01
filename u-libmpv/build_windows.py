@@ -58,15 +58,18 @@ if not (libs / "libplacebo.a").is_file():
     # FFmpeg-Builds declares the cross-toolchain and static dependency flags in its image.
     build_env = dict(os.environ)
     suffix = "-arm64-w64-mingw32" if arch == "arm64" else "-w64-mingw32"
-    assert build_env["FFBUILD_CROSS_PREFIX"].rstrip("-").endswith(suffix), build_env["FFBUILD_CROSS_PREFIX"]
+    prefix_arch = build_env["FFBUILD_CROSS_PREFIX"].rstrip("-")
+    assert prefix_arch.endswith(suffix) or (
+        arch == "arm64" and prefix_arch.startswith("aarch64-") and prefix_arch.endswith("-w64-mingw32")
+    ), build_env["FFBUILD_CROSS_PREFIX"]
     build_env["PKG_CONFIG_PATH"] = f"{build_env['FFBUILD_PREFIX']}/lib/pkgconfig"
     build_env["PKG_CONFIG_LIBDIR"] = f"{build_env['FFBUILD_PREFIX']}/lib/pkgconfig:{build_env['FFBUILD_PREFIX']}/share/pkgconfig"
-    build_env["CFLAGS"] = build_env.get("CFLAGS", "")
-    build_env["CXXFLAGS"] = build_env.get("CXXFLAGS", "")
+    build_env["CFLAGS"] = build_env.get("CFLAGS", "") + " -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3"
+    build_env["CXXFLAGS"] = build_env.get("CXXFLAGS", "") + " -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3"
     run(["meson", "setup", str(work / "build-lp"), str(lp), "--cross-file", "/cross.meson",
          f"--prefix={work / 'staged-lp'}", "--libdir=lib", "--default-library=static", "--buildtype=release",
          "--prefer-static", "-Ddemos=false", "-Dtests=false", "-Dopengl=enabled", "-Dd3d11=enabled",
-         "-Dshaderc=enabled", "-Dvulkan=enabled", "-Dglslang=disabled", "-Dlcms=enabled",
+         "-Dshaderc=enabled", "-Dvulkan=enabled", "-Dvk-proc-addr=disabled", "-Dglslang=disabled", "-Dlcms=enabled",
          f"--pkg-config-path={build_env['PKG_CONFIG_PATH']}",
         f"-Dvulkan-registry={build_env['FFBUILD_PREFIX']}/share/vulkan/registry/vk.xml", "-Dxxhash=enabled", "-Dbench=false", "-Dfuzz=false"],
         env=build_env, log=work / "configure-libplacebo.log")

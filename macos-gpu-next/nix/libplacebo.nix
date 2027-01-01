@@ -29,6 +29,7 @@ pkgs.libplacebo.overrideAttrs (oldAttrs: {
     (lib.mesonEnable "opengl" true)
     (lib.mesonEnable "shaderc" true)
     (lib.mesonEnable "vulkan" false)
+    (lib.mesonEnable "vk-proc-addr" false)
     (lib.mesonEnable "d3d11" false)
     (lib.mesonEnable "lcms" false)
   ];
