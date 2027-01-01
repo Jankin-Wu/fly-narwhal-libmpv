@@ -57,8 +57,10 @@ def verify_bundle(root: Path, platform: str, arch: str) -> None:
                 headers = subprocess.check_output(["readelf", "-d", str(p)], text=True)
                 assert "$ORIGIN" in headers and ("rpath" in headers.lower() or "runpath" in headers.lower()), p
             else:
-                assert path == "include/mpv/client.h" or "/" not in path, path
-                p = root / path
+                parts = Path(path).parts
+                assert parts and ".." not in parts and not Path(path).is_absolute(), path
+                p = (root / path).resolve()
+                assert p.is_relative_to(root.resolve()), path
                 assert sha(p) == digest, (p, digest)
     if platform == "linux":
         sub = ("x86_64", "aarch64")[arch == "arm64"]
