@@ -76,6 +76,7 @@ jobs:
           for name, url in {
               'mpv.tar.gz': f'https://github.com/mpv-player/mpv/archive/{d["mpvCommit"]}.tar.gz',
               'libplacebo.tar.gz': f'{d["libplaceboRepo"]}/-/archive/v{d["libplaceboVersion"]}/libplacebo-v{d["libplaceboVersion"]}.tar.gz',
+              'ffmpeg.tar.gz': f'https://github.com/FFmpeg/FFmpeg/archive/refs/tags/{d["ffmpegVersion"]}.tar.gz',
           }.items():
               Path('work', name).write_bytes(urllib.request.urlopen(url, timeout=180).read())
           PY

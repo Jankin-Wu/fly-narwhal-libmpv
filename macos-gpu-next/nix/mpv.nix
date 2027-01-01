@@ -34,11 +34,9 @@ PY
     chmod -R a+rX $out
   '';
 
-  # Minimal macOS-targeted option set. Mirrors upstream's macOS options minus
-  # anything that needs Swift/cocoa-cb (not used: we drive rendering through
-  # the libmpv render API). cocoa is kept enabled for the CoreAudio/Cocoa
-  # bridge mpv expects on macOS; cplayer=false so the Swift requirement is
-  # not enforced (same reasoning as upstream).
+  # Minimal macOS-targeted GNU-style libmpv option set. Swift/cocoa-cb is
+  # disabled because rendering is driven through the libmpv render API; the
+  # shared clipboard patch provides the non-Swift macOS backend.
   mpvOptions = [
     # --- core -----------------------------------------------------------
     "-Dlibmpv=true"
@@ -76,8 +74,8 @@ PY
     "-Dspirv-cross=disabled"
     "-Dgl=enabled"
     "-Dplain-gl=enabled"
-    "-Dgl-cocoa=enabled"
-    "-Dvideotoolbox-gl=enabled"
+    "-Dgl-cocoa=disabled"
+    "-Dvideotoolbox-gl=disabled"
     "-Dvulkan=disabled"      # OpenGL-only path; libplacebo OpenGL backend
 
     # --- other VOs / backends disabled (same as upstream) ----------------
@@ -135,15 +133,12 @@ PY
     "-Dwasapi=disabled"
 
     # --- macOS specific ------------------------------------------------------
-    "-Dcocoa=disabled"
+    "-Dcocoa=enabled"
     "-Dmacos-cocoa-cb=disabled"
     "-Dmacos-media-player=disabled"
     "-Dmacos-touchbar=disabled"
-    # Swift-disabled: cocoa still compiles player/clipboard/clipboard-mac.m,
-    # which needs the Swift bridge (swift.h) generated only with Swift. The
-    # mpv-clipboard-mac-no-swift.patch adds an Objective-C NSPasteboard
-    # fallback (used when HAVE_SWIFT is 0) so no host Swift toolchain is
-    # needed and the build stays self-contained/sandboxable.
+    # Swift-disabled: the shared clipboard patch adds a non-Swift
+    # NSPasteboard path so no host Swift toolchain is required.
     "-Dswift-build=disabled"
   ];
 in

@@ -40,6 +40,53 @@ def run(args: list[str], *, env: dict[str, str] | None = None, log: Path | None 
     return subprocess.check_output(args, env=env, cwd=cwd, text=True).strip()
 
 
+# Cross-compiling checks compile targets without launching them. The image's
+# /cross.meson runs x64 checks through Wine, which is unavailable here;
+# the arm64 file already omits an executable wrapper.
+cross_text = Path("/cross.meson").read_text()
+cross_file = work / "cross.meson"
+cross_file.write_text("\n".join(
+    line for line in cross_text.splitlines() if not line.strip().startswith("exe_wrapper")
+) + "\n")
+
+ffmpeg_source = work / "ffmpeg"
+ffmpeg_prefix = work / "ffmpeg-prefix"
+if not (ffmpeg_prefix / "lib/pkgconfig/libavcodec.pc").is_file():
+    ffmpeg_archive = work / "ffmpeg.tar.gz"
+    assert sha(ffmpeg_archive) == pin["ffmpegSourceSha256"]
+    ffmpeg_stage = work / "ffmpeg-src"
+    if not ffmpeg_stage.exists():
+        ffmpeg_stage.mkdir()
+        run(["tar", "-xzf", str(ffmpeg_archive), "--strip-components=1", "-C", str(ffmpeg_stage)])
+    ffmpeg_source = ffmpeg_stage
+    ffmpeg_env = dict(os.environ)
+    ffmpeg_env["PKG_CONFIG_LIBDIR"] = f"{prefix}/lib/pkgconfig:{prefix}/share/pkgconfig"
+    ffmpeg_env["PKG_CONFIG_PATH"] = ""
+    ffmpeg_env["FF_CFLAGS"] = ffmpeg_env.get("FF_CFLAGS", "")
+    ffmpeg_env["FF_CXXFLAGS"] = ffmpeg_env.get("FF_CXXFLAGS", "")
+    ffmpeg_env["FF_LDFLAGS"] = ffmpeg_env.get("FF_LDFLAGS", "")
+    ffmpeg_env["FF_LDEXEFLAGS"] = ffmpeg_env.get("FF_LDEXEFLAGS", "")
+    ffmpeg_env["FF_LIBS"] = ffmpeg_env.get("FF_LIBS", "")
+    ffmpeg_env["FF_CONFIGURE"] = ffmpeg_env.get("FF_CONFIGURE", "").strip()
+    configure = " ".join([
+        "./configure", f"--prefix={ffmpeg_prefix}", "--pkg-config-flags=--static",
+        os.environ["FFBUILD_TARGET_FLAGS"],
+        ffmpeg_env["FF_CONFIGURE"],
+        f'--extra-cflags={ffmpeg_env["FF_CFLAGS"]}',
+        f'--extra-cxxflags={ffmpeg_env["FF_CXXFLAGS"]}',
+        f'--extra-libs={ffmpeg_env["FF_LIBS"]}',
+        f'--extra-ldflags={ffmpeg_env["FF_LDFLAGS"]}',
+        f'--extra-ldexeflags={ffmpeg_env["FF_LDEXEFLAGS"]}',
+        "--enable-gpl", "--enable-version3", "--disable-debug",
+        f'--cc={os.environ["CC"]}', f'--cxx={os.environ["CXX"]}',
+        f'--ar={os.environ["AR"]}', f'--ranlib={os.environ["RANLIB"]}', f'--nm={os.environ["NM"]}',
+        "--enable-static", "--disable-shared", "--disable-doc", "--disable-programs",
+        "--disable-librav1e", "--disable-librsvg", "--disable-openal",
+    ])
+    run(["bash", "-lc", configure], env=ffmpeg_env, cwd=ffmpeg_source, log=work / "configure-ffmpeg.log")
+    run(["bash", "-lc", f"make -j{os.cpu_count() or 2}"], env=ffmpeg_env, cwd=ffmpeg_source, log=work / "compile-ffmpeg.log")
+    run(["bash", "-lc", "make install"], env=ffmpeg_env, cwd=ffmpeg_source, log=work / "install-ffmpeg.log")
+
 raw_source = work / "mpv.tar.gz"
 if not source.exists():
     target = work / "mpv-patched"
@@ -62,8 +109,8 @@ if not (libs / "libplacebo.a").is_file():
     assert prefix_arch.endswith(suffix) or (
         arch == "arm64" and prefix_arch.startswith("aarch64-") and prefix_arch.endswith("-w64-mingw32")
     ), build_env["FFBUILD_CROSS_PREFIX"]
-    build_env["PKG_CONFIG_PATH"] = f"{build_env['FFBUILD_PREFIX']}/lib/pkgconfig"
-    build_env["PKG_CONFIG_LIBDIR"] = f"{build_env['FFBUILD_PREFIX']}/lib/pkgconfig:{build_env['FFBUILD_PREFIX']}/share/pkgconfig"
+    build_env["PKG_CONFIG_PATH"] = f"{ffmpeg_prefix}/lib/pkgconfig:{build_env['FFBUILD_PREFIX']}/lib/pkgconfig"
+    build_env["PKG_CONFIG_LIBDIR"] = f"{ffmpeg_prefix}/lib/pkgconfig:{build_env['FFBUILD_PREFIX']}/lib/pkgconfig:{build_env['FFBUILD_PREFIX']}/share/pkgconfig"
     build_env["CFLAGS"] = build_env.get("CFLAGS", "") + " -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3"
     build_env["CXXFLAGS"] = build_env.get("CXXFLAGS", "") + " -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3"
     # This image in 2026 is built on Ubuntu and has pip but not glad2.
@@ -71,7 +118,7 @@ if not (libs / "libplacebo.a").is_file():
     run([sys.executable, "-m", "pip", "install", "--no-cache-dir", "--target", str(glad_dir), "glad2==2.0.8"],
         env=build_env, log=work / "install-glad.log")
     build_env["PYTHONPATH"] = str(glad_dir) + (os.pathsep + build_env["PYTHONPATH"] if build_env.get("PYTHONPATH") else "")
-    run(["meson", "setup", str(work / "build-lp"), str(lp), "--cross-file", "/cross.meson",
+    run(["meson", "setup", str(work / "build-lp"), str(lp), "--cross-file", str(cross_file),
          f"--prefix={work / 'staged-lp'}", "--libdir=lib", "--default-library=static", "--buildtype=release",
          "--prefer-static", "-Ddemos=false", "-Dtests=false", "-Dopengl=enabled", "-Dd3d11=enabled",
          "-Dshaderc=enabled", "-Dvulkan=enabled", "-Dvk-proc-addr=disabled", "-Dglslang=disabled", "-Dlcms=enabled",
@@ -89,11 +136,16 @@ if not (libs / "libplacebo.a").is_file():
 build_env = dict(os.environ)
 build_env.update(
     FFBUILD_PREFIX=os.environ["FFBUILD_PREFIX"],
-    PKG_CONFIG_PATH=f"{libs}/pkgconfig:{prefix}/lib/pkgconfig",
-    PKG_CONFIG_LIBDIR=f"{libs}/pkgconfig:{prefix}/lib/pkgconfig",
+    PKG_CONFIG_PATH=f"{libs}/pkgconfig:{ffmpeg_prefix}/lib/pkgconfig:{prefix}/lib/pkgconfig",
+    PKG_CONFIG_LIBDIR=f"{libs}/pkgconfig:{ffmpeg_prefix}/lib/pkgconfig:{prefix}/lib/pkgconfig",
+    FF_CFLAGS=os.environ.get("FF_CFLAGS", ""),
+    FF_CXXFLAGS=os.environ.get("FF_CXXFLAGS", ""),
+    FF_LDFLAGS=os.environ.get("FF_LDFLAGS", ""),
+    FF_LDEXEFLAGS=os.environ.get("FF_LDEXEFLAGS", ""),
+    FF_LIBS=os.environ.get("FF_LIBS", ""),
 )
 mpv_args = [
-    "meson", "setup", str(work / "build-mpv"), str(source), "--cross-file", "/cross.meson",
+    "meson", "setup", str(work / "build-mpv"), str(source), "--cross-file", str(cross_file),
     "--buildtype=release", f"--prefix={work / 'staged-mpv'}", "--libdir=lib", "--default-library=shared",
     "--prefer-static", "-Dgpl=true", "-Dlibmpv=true", "-Dcplayer=false", "-Dwin32-smtc=disabled",
     "-Dgl=enabled", "-Degl-angle=disabled", "-Dplain-gl=enabled", "-Dvulkan=disabled",
@@ -128,6 +180,10 @@ for f in (source / "include/mpv").glob("*.h"):
 for n in ("LICENSE.GPL", "LICENSE.LGPL"):
     shutil.copy2(source / n, bundle / "licenses/mpv-" + n)
 shutil.copy2(next((work / "lp-patched").rglob("LICENSE")), bundle / "licenses/libplacebo-LICENSE")
+for license_name in ("COPYING.GPLv3", "COPYING.GPLv2", "COPYING.LGPLv2.1"):
+    license_file = ffmpeg_stage / license_name
+    if license_file.is_file():
+        shutil.copy2(license_file, bundle / "licenses" / ("ffmpeg-" + license_name))
 api = re.search(r"MPV_CLIENT_API_VERSION\s+MPV_MAKE_VERSION\((\d+), (\d+)\)", (bundle / "include/mpv/client.h").read_text())
 assert api
 manifest = {

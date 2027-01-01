@@ -76,6 +76,12 @@ try:
            "libwayland-dev", "libxkbcommon-dev", "libgbm-dev", "libdrm-dev", "libx11-dev",
            "libxext-dev", "libxfixes-dev", "libxss-dev", "libxpresent-dev", "libxrandr-dev"],
           cwd=work, log=work / "apt-install.log")
+    vulkan_headers = sources / "vulkan-headers.tar.gz"
+    b.run(["curl", "-LfsS", "--retry", "3", "--retry-all-errors", "--connect-timeout", "35",
+           "--max-time", "180", "-o", str(vulkan_headers),
+           "https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.341.tar.gz"],
+          cwd=sources, log=work / "fetch-vulkan-headers.log")
+    assert sha(vulkan_headers) == "8876aad926b2e72bdefddc34885472d5332e2d20aa3ed57313466f0bc982cf3f"
     lp_archive = sources / "libplacebo.tar.gz"
     b.run(["curl", "-LfsS", "--retry", "3", "--retry-all-errors", "--connect-timeout", "35",
            "--max-time", "180", "-o", str(lp_archive),
@@ -86,6 +92,13 @@ try:
            "--component", "libplacebo"], cwd=work, log=work / "patch-libplacebo.log")
     lp = next(lp_src.iterdir())
     assert (lp / "src/dispatch.c").read_text().count("pl_tex_size") >= 2
+    vk_stage = sources / "vulkan-headers"
+    vk_stage.mkdir()
+    b.run(["tar", "-xzf", str(vulkan_headers), "--strip-components=1", "-C", str(vk_stage)], cwd=sources, log=work / "extract-vulkan-headers.log")
+    (lp / "3rdparty/Vulkan-Headers/include").mkdir(parents=True)
+    shutil.copytree(vk_stage / "include", lp / "3rdparty/Vulkan-Headers/include", dirs_exist_ok=True)
+    (lp / "3rdparty/Vulkan-Headers/registry").mkdir()
+    shutil.copy2(vk_stage / "registry/vk.xml", lp / "3rdparty/Vulkan-Headers/registry/vk.xml")
 
     def configure_meson(build: Path, src: Path, options: list[str], log: str) -> None:
         b.run(["meson", "setup", str(build), str(src), "--prefix=/staged",
