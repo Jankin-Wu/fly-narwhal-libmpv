@@ -64,22 +64,67 @@ x64/ARM64 from the pinned mpv source and patch digests in
 `libmpv-v0.42.0-324-g0cc359ce9b`; pushing that tag (or manually dispatching
 the workflow with the same `release_tag`) starts the build.
 
+Pinned inputs (`u-libmpv/source.json`):
+
+- mpv `v0.42.0-324-g0cc359ce9b`
+  (commit `0cc359ce9bb3ae78426c20fdaeb5e5788f1f381b`)
+- libplacebo `7.387.0`; FFmpeg `9.1`
+- Patches applied on every platform (digests recorded in `source.json` and
+  copied into each bundle's `manifest.json`):
+  - mpv: `mpv-gpu-next-sync-osd-upload.patch`,
+    `mpv-gpu-next-sync-video-upload.patch`,
+    `mpv-clipboard-mac-no-swift.patch`
+  - libplacebo: `libplacebo-rect-texturesize.patch`
+- Minimum targets: macOS `14.0`, Client API `2.8`, Linux glibc `2.39`
+- Features: Windows `gpu-next`, `d3d11`, `hevc_encoder`; macOS `gpu-next`,
+  `opengl`, `videotoolbox`; Linux `gpu-next`, `opengl`, `vaapi`, `vulkan`, `pgs`
+
 - Windows compiles patched mpv and libplacebo in the matching FFmpeg-Builds
   toolchain image; Linux builds both from source on Ubuntu 24.04; macOS builds
   patched mpv and libplacebo through Nix on both slices and merges the
   XCFrameworks.
+- The Linux bundle ships the complete runtime closure: `u-libmpv/build_linux.py`
+  walks every bundled ELF's `NEEDED` entries, copies non-runtime dependencies
+  (libcurl, libcdio, OpenSSL, ...), rejects unresolved entries, and verifies
+  `ldd` against the bundle alone, so the archive does not depend on libraries
+  present only on the build runner. Every shipped `.so` has an `$ORIGIN`
+  runpath.
 - The release job validates every archive, manifest, SHA256 sidecar, and
   source build record before creating the GitHub Release. It refuses to
   replace existing assets and never changes the legacy `latest` release.
+- The workflow has a `windows_only` dispatch input: it builds only the Windows
+  packages and skips the Linux, macOS and release jobs (used while iterating
+  on the Windows toolchain).
+- `Validate Windows libmpv package`
+  (`.github/workflows/validate-windows-libmpv.yml`) is a manual Windows-only
+  validation workflow for the same pinned inputs.
 - The client pins this tag for **all three desktops** in
   `scripts/libmpv/libmpv.lock.json`. The per-platform manifests expose the same
   mpv commit, source archive digest, libplacebo version, and patch digests.
+  Linux targets also carry `mpvVersion` in the lock.
 - The older macOS and Windows packaging workflows are legacy paths for
   historical releases; the unified workflow does not promote their outputs.
 
 For a later upstream bump, update the pinned sources, patch copies and
 digests, then produce a new release tag. Do not replace assets on an existing
 release.
+
+### Offline validation of a CI run
+
+`u-libmpv/release_ci.py` verifies a completed run's artifacts without
+re-running the build:
+
+```sh
+python3 -B u-libmpv/release_ci.py collect <downloaded-artifacts-dir> dist
+python3 -B u-libmpv/release_ci.py verify dist
+python3 -B u-libmpv/release_ci.py verify-archive \
+  dist/libmpv-gpu-next-linux-x64-v0.42.0-324-g0cc359ce9b.tar.gz
+```
+
+The archives are immutable: releasing again with the same tag is refused by
+CI. To republish after a fix (for example a Linux runtime-closure bug), the
+validated artifacts of the new run have to be uploaded to the existing release
+manually and the client lock file updated to the new archive digests.
 
 ## Windows gpu-next libmpv packaging (CI)
 
