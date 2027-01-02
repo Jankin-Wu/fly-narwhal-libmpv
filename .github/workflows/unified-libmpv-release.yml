@@ -1,0 +1,314 @@
+name: Build unified libmpv gpu-next
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Expected tag; must equal source.json releaseTag (empty when dispatched from a tag)"
+        required: false
+        default: ""
+      windows_only:
+        description: "Build only Windows packages and skip unified release"
+        type: boolean
+        required: false
+        default: false
+  push:
+    tags:
+      - 'libmpv-v0.42.0-324-g0cc359ce9b'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: libmpv-v0.42.0-324-g0cc359ce9b
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify pinned source, patch digests, and release tag
+        shell: bash
+        env:
+          EXPECTED_DISPATCH_TAG: ${{ inputs.release_tag || '' }}
+        run: |
+          set -euo pipefail
+          REQUESTED_TAG="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            [[ "$EXPECTED_DISPATCH_TAG" == libmpv-v* ]] || { echo "::error::Set release_tag when manually dispatching the unified workflow"; exit 1; }
+            REQUESTED_TAG="$EXPECTED_DISPATCH_TAG"
+          fi
+          python3 -B u-libmpv/source.py u-libmpv/source.json verify-pins --tag "$REQUESTED_TAG" >/dev/null
+          python3 -B - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          d = json.loads(Path('u-libmpv/source.json').read_text())
+          assert d['mpvVersion'].endswith('-g' + d['mpvCommit'][:10]), d['mpvVersion']
+          if os.environ['GITHUB_REF_TYPE'] == 'tag':
+              assert os.environ['GITHUB_REF_NAME'] == d['releaseTag']
+          for p in Path('macos-gpu-next/patches').glob('mpv-*.patch'):
+              assert p.read_bytes() == (Path('u-libmpv/patches') / p.name).read_bytes(), p
+          assert Path('macos-gpu-next/patches/u-libmpv/libplacebo-rect-texturesize.patch').read_bytes() == Path('u-libmpv/patches/libplacebo-rect-texturesize.patch').read_bytes()
+          print(d['releaseTag'], d['mpvCommit'])
+          PY
+
+  windows:
+    needs: check
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            target: win64
+          - arch: arm64
+            target: winarm64
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build from pinned source in matching FFmpeg-Builds toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/result work/tmp
+          python3 -B - <<'PY'
+          import json, urllib.request
+          from pathlib import Path
+          d = json.loads(Path('u-libmpv/source.json').read_text())
+          for name, url in {
+              'mpv.tar.gz': f'https://github.com/mpv-player/mpv/archive/{d["mpvCommit"]}.tar.gz',
+              'libplacebo.tar.gz': f'{d["libplaceboRepo"]}/-/archive/v{d["libplaceboVersion"]}/libplacebo-v{d["libplaceboVersion"]}.tar.gz',
+              'ffmpeg.tar.gz': f'https://github.com/FFmpeg/FFmpeg/archive/{d["ffmpegCommit"]}.tar.gz',
+          }.items():
+              Path('work', name).write_bytes(urllib.request.urlopen(url, timeout=180).read())
+          PY
+          chmod -R a+rX work
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$GITHUB_WORKSPACE/u-libmpv:/src:ro" -v "$GITHUB_WORKSPACE/work:/libmpv-work" "ghcr.io/ffmpeg-builds/ffmpeg-builds/${{ matrix.target }}-gpl:latest" python3 -B /src/build_windows.py '${{ matrix.arch }}' "/libmpv-work/result/${{ matrix.arch }}"
+      - name: Check the compiled DLL and pack the runtime closure
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends p7zip-full cmake
+          chmod -R u+rwX work
+          python3 -B u-libmpv/source.py u-libmpv/source.json check --platform windows --arch '${{ matrix.arch }}' "work/result/${{ matrix.arch }}"
+          python3 -B u-libmpv/release_ci.py check-windows "work/result/${{ matrix.arch }}"
+          VERSION="$(python3 -B -c 'import json; print(json.load(open("u-libmpv/source.json"))["mpvVersion"])')"
+          OUT="libmpv-gpu-next-windows-${{ matrix.arch }}-${VERSION}.7z"
+          mkdir -p out
+          (cd "work/result/${{ matrix.arch }}" && 7z a -t7z -mx=9 -ms=on "$GITHUB_WORKSPACE/out/$OUT" .)
+          (cd out && sha256sum "$OUT" > "$OUT.sha256")
+          cp "work/result/${{ matrix.arch }}/manifest.json" "out/$OUT.manifest.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.windows_only) }}
+    needs: check
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile libplacebo and libmpv from pinned sources
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/linux-stage"
+          python3 -B u-libmpv/build_linux.py "$RUNNER_TEMP/linux-stage"
+      - name: Verify ELF and pack Linux runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(python3 -B -c 'import json; print(json.load(open("u-libmpv/source.json"))["mpvVersion"])')"
+          BUNDLE="libmpv-xcframeworks_${VERSION}-gpu-next"
+          ARCHIVE="libmpv-gpu-next-linux-${{ matrix.arch }}-${VERSION}.tar.gz"
+          mkdir -p out
+          python3 -B u-libmpv/source.py u-libmpv/source.json check --platform linux --arch '${{ matrix.arch }}' "$RUNNER_TEMP/linux-stage/$BUNDLE"
+          tar --sort=name --owner=0 --group=0 --numeric-owner -czf "out/$ARCHIVE" -C "$RUNNER_TEMP/linux-stage" "$BUNDLE"
+          cp "$RUNNER_TEMP/linux-stage/$BUNDLE/manifest.json" "out/$ARCHIVE.manifest.json"
+          (cd out && sha256sum "$ARCHIVE" > "$ARCHIVE.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.windows_only) }}
+    needs: check
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: aarch64-darwin
+            runner: macos-15
+            arch: arm64
+          - system: x86_64-darwin
+            runner: macos-15-intel
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v32.1.1
+        with:
+          install_url: https://releases.nixos.org/nix/nix-2.28.5/install
+          extra_nix_config: |
+            sandbox = false
+            connect-timeout = 60
+      - name: Build patched mpv and libplacebo slices
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="/nix/var/nix/profiles/default/bin:$PATH"
+          NIX_FLAGS=(--extra-experimental-features 'nix-command flakes' --option sandbox false)
+          FLAKE="path:$GITHUB_WORKSPACE/macos-gpu-next"
+          LIBS_OUT="$(nix "${NIX_FLAGS[@]}" build "$FLAKE#packages.${{ matrix.system }}.libs" --print-out-paths --no-link | tail -1)"
+          VJSON="$(nix "${NIX_FLAGS[@]}" build "$FLAKE#packages.${{ matrix.system }}.versions-json" --print-out-paths --no-link | tail -1)"
+          mkdir -p stage
+          cp -R "$LIBS_OUT" stage/libs
+          cp "$VJSON" stage/versions.json
+          chmod -R u+w stage
+          tar --owner=0 --group=0 -czf "slice-${{ matrix.arch }}.tar.gz" -C stage .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-slice-${{ matrix.arch }}
+          path: slice-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  macos-bundle:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.windows_only) }}
+    needs: macos
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: macos-slice-*
+          path: slices
+      - name: Merge universal frameworks and create checked archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(python3 -B -c 'import json; print(json.load(open("u-libmpv/source.json"))["mpvVersion"])')"
+          MIN_OS="$(python3 -B -c 'import json; print(json.load(open("u-libmpv/source.json"))["minimum"]["macos"])')"
+          mkdir -p libs-arm64 libs-x86_64 out
+          tar -xzf slices/macos-slice-arm64/slice-arm64.tar.gz -C libs-arm64
+          tar -xzf slices/macos-slice-x86_64/slice-x86_64.tar.gz -C libs-x86_64
+          python3 macos-gpu-next/scripts/build_xcframeworks.py --libs libs-arm64/libs/lib --include-dir libs-arm64/libs/include/mpv --work work-arm64 --min-os "$MIN_OS"
+          python3 macos-gpu-next/scripts/build_xcframeworks.py --libs libs-x86_64/libs/lib --include-dir libs-x86_64/libs/include/mpv --work work-x86_64 --min-os "$MIN_OS"
+          BUNDLE_NAME="libmpv-xcframeworks_${VERSION}-gpu-next"
+          OUT="out/$BUNDLE_NAME"
+          mkdir -p "$OUT/licenses" "$OUT/include/mpv"
+          python3 macos-gpu-next/scripts/merge_universal.py --arm64-xcf work-arm64/xcframeworks --x86-xcf work-x86_64/xcframeworks --out "$OUT"
+          cp "$OUT/Mpv.xcframework/macos-arm64_x86_64/Mpv.framework/Versions/A/Headers/"*.h "$OUT/include/mpv/"
+          cp macos-gpu-next/upstream/LICENSE.txt "$OUT/licenses/LICENSE.upstream.txt"
+          cat > "$OUT/licenses/LICENSE-SUMMARY.txt" <<EOF
+          libmpv (mpv ${VERSION}, patched): LGPL-2.1-or-later; see LICENSE.upstream.txt and exact patches in manifest.json
+          libplacebo: LGPL-2.1-or-later (source and patch in u-libmpv/source.json)
+          Dependency versions: see manifest.json (pinned Nix flake and mpv source)
+          EOF
+          python3 -B u-libmpv/release_ci.py manifest-macos "$OUT" libs-arm64/versions.json "$OUT/manifest.json"
+          ARCHIVE="libmpv-gpu-next-macos-universal-${VERSION}-gpu-next.tar.gz"
+          tar -czf "out/$ARCHIVE" -C out "$BUNDLE_NAME"
+          (cd out && shasum -a 256 "$ARCHIVE" > "$ARCHIVE.sha256")
+          SHA="$(awk '{print $1}' "out/$ARCHIVE.sha256")"
+          python3 -B - "$OUT/manifest.json" "out/libmpv-xcframeworks_${VERSION}-gpu-next.manifest.json" "$ARCHIVE" "$SHA" <<'PY'
+          import json, sys
+          m = json.load(open(sys.argv[1]))
+          m['archive'] = {'file': sys.argv[3], 'sha256': sys.argv[4]}
+          open(sys.argv[2], 'w').write(json.dumps(m, indent=2, sort_keys=True) + '\n')
+          PY
+          EXPECTED_ARCHS="arm64 x86_64" bash macos-gpu-next/scripts/verify-macos-gpu-next.sh "$OUT"
+          echo 'int main(void){return 0;}' > "$RUNNER_TEMP/link.c"
+          printf '%s\n' '#include <mpv/client.h>' '#include <mpv/render.h>' 'int main(void){ mpv_handle *h = 0; mpv_render_context *c = 0; (void)h; (void)c; return 0; }' > "$RUNNER_TEMP/link-client.c"
+          CODE=()
+          for XCF in "$OUT"/*.xcframework; do
+            FRAMEWORK="$(basename "$XCF" .xcframework)"
+            CODE+=(-framework "$FRAMEWORK")
+          done
+          LINK_FLAGS=()
+          for XCF in "$OUT"/*.xcframework; do
+            LINK_FLAGS+=(-F "$XCF/macos-arm64_x86_64")
+          done
+          for arch in arm64 x86_64; do
+            clang -arch "$arch" -mmacosx-version-min="$MIN_OS" "$RUNNER_TEMP/link.c" "${CODE[@]}" "${LINK_FLAGS[@]}" -o "$RUNNER_TEMP/link_$arch"
+            clang -arch "$arch" -mmacosx-version-min="$MIN_OS" "$RUNNER_TEMP/link-client.c" -I "$OUT/include/mpv" "${CODE[@]}" "${LINK_FLAGS[@]}" -o "$RUNNER_TEMP/link-client_$arch"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: out/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.windows_only) }}
+    needs: [windows, linux, macos-bundle]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifact
+          merge-multiple: false
+      - name: Validate all platform archives and create source provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="$(python3 -B -c 'import json; print(json.load(open("u-libmpv/source.json"))["releaseTag"])')"
+          REQUESTED_TAG="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            REQUESTED_TAG="${{ inputs.release_tag || '' }}"
+          fi
+          if [[ "$REQUESTED_TAG" != "$TAG" ]]; then
+            echo "::error::Requested tag must match $TAG"
+            exit 1
+          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends p7zip-full cmake
+          python3 -B u-libmpv/source.py u-libmpv/source.json verify-pins --tag "$TAG"
+          mkdir -p dist
+          python3 -B u-libmpv/release_ci.py collect artifact dist
+          python3 -B u-libmpv/release_ci.py verify dist
+          for archive in dist/*.tar.gz dist/*.7z; do
+            python3 -B u-libmpv/release_ci.py verify-archive "$archive"
+            (cd dist && sha256sum -c "$(basename "$archive").sha256")
+          done
+          rm -f dist/source-build.json
+          mv "dist/${TAG}-source-build.json" dist/source-build.json
+      - name: Publish complete source build without overwriting existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="$(python3 -B -c 'import json; print(json.load(open("u-libmpv/source.json"))["releaseTag"])')"
+          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          Unified libmpv gpu-next for Windows (x64 + ARM64), macOS (arm64 + x86_64), and Linux (x64 + ARM64).
+
+          mpv source: [$TAG](https://github.com/mpv-player/mpv/commit/0cc359ce9bb3ae78426c20fdaeb5e5788f1f381b)
+          All artifacts are built from this pinned source with the shared patches recorded in \`source-build.json\`; assets are never promoted from an earlier release.
+          Archives are immutable: the client pins their checksums on this release tag.
+          Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          EOF
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && { echo "::error::Refusing to overwrite existing release $TAG"; exit 1; }
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --latest=false --title "libmpv ${TAG#libmpv-} (macOS + Windows + Linux)" --notes-file "$RUNNER_TEMP/release-notes.md"
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" dist/*
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest=false

@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "mpvVersion": "v0.42.0-324-g0cc359ce9b",
+  "mpvBaseVersion": "0.42.0",
+  "mpvCommit": "0cc359ce9bb3ae78426c20fdaeb5e5788f1f381b",
+  "mpvSourceSha256": "61aa5d1bcb01ef00e25b811f89d6a55d37e2a02b39223e81c85f986ee7ec6c9b",
+  "libplaceboVersion": "7.387.0",
+  "libplaceboArchiveSha256": "3bf5d72786682c194387c33d563872f6bfe202a9816f9dde6535a31a9b2e0d74",
+  "libplaceboRepo": "https://code.videolan.org/videolan/libplacebo",
+  "ffmpegVersion": "9.1",
+  "ffmpegCommit": "9394096ec4ae26bded0abac7a1f8daca3ae478d3",
+  "ffmpegSourceSha256": "605a36da6595d211fb5fabad95bc2aaaf014eb1eb62ebcc77792be41bf650e97",
+  "releaseTag": "libmpv-v0.42.0-324-g0cc359ce9b",
+  "minimum": {
+    "macos": "14.0",
+    "clientApi": "2.8",
+    "linuxGlibc": "2.39"
+  },
+  "features": {
+    "windows": ["gpu-next", "d3d11", "hevc_encoder"],
+    "macos": ["gpu-next", "opengl", "videotoolbox"],
+    "linux": ["gpu-next", "opengl", "vaapi", "vulkan", "pgs"]
+  },
+  "patches": {
+    "mpv": [
+      {
+        "file": "patches/mpv-gpu-next-sync-osd-upload.patch",
+        "sha256": "767acbffa0a294ac1b753e0427a33163254e3a05ffa02cc889992d1ca62e40d2"
+      },
+      {
+        "file": "patches/mpv-gpu-next-sync-video-upload.patch",
+        "sha256": "35beee0a2ad11a9bd359eca7b88cd69ee90cdbd33780b6edc7d4613fb9c6c4cd"
+      },
+      {
+        "file": "patches/mpv-clipboard-mac-no-swift.patch",
+        "sha256": "0d60e5f257664f461963f2e6a597339f247a4f4f63246931d0e55b98152057b7"
+      }
+    ],
+    "libplacebo": [
+      {
+        "file": "patches/libplacebo-rect-texturesize.patch",
+        "sha256": "e40868913eda5aa52ee0bfeac8d18b7110a464ff7f7f6c2476f67009ff0ff638"
+      }
+    ]
+  }
+}

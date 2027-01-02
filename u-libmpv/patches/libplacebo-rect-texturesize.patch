@@ -1,0 +1,120 @@
+diff -ruN a/src/dispatch.c b/src/dispatch.c
+--- a/src/dispatch.c	2026-12-28 06:14:28
++++ b/src/dispatch.c	2026-12-28 06:19:10
+@@ -423,6 +423,14 @@
+             break;
+         }
+     }
++    // Generated 2D samplers use this overload set so the same code works for
++    // rectangle (GL_TEXTURE_RECTANGLE) and normalized textures. Apple's
++    // OpenGL 4.1 compiler rejects textureSize(sampler2DRect, lod) and only
++    // accepts the one-argument rectangle overload.
++    ADD(pre, "vec2 pl_tex_size(sampler2D t) { return vec2(textureSize(t, 0)); } \n"
++             "vec2 pl_tex_size(sampler2DRect t) { return vec2(textureSize(t)); } \n");
++    if (gpu->limits.max_tex_3d_dim)
++        ADD(pre, "vec2 pl_tex_size(sampler3D t) { return vec2(textureSize(t, 0)); } \n");
+ 
+     // Add all of the push constants as their own element
+     if (pass_params->push_constants_size) {
+diff -ruN a/src/shaders/colorspace.c b/src/shaders/colorspace.c
+--- a/src/shaders/colorspace.c	2026-12-28 06:14:28
++++ b/src/shaders/colorspace.c	2026-12-28 06:14:57
+@@ -1829,7 +1829,7 @@
+                              NULL, &pos, &pt);
+     GLSL("vec2 lpos  = "$";                                 \n"
+          "vec2 lpt   = "$";                                 \n"
+-         "vec2 lsize = vec2(textureSize("$", 0));           \n"
++         "vec2 lsize = pl_tex_size("$");           \n"
+          "vec2 frac  = fract(lpos * lsize + vec2(0.5));     \n"
+          "vec2 frac2 = frac * frac;                         \n"
+          "vec2 inv   = vec2(1.0) - frac;                    \n"
+diff -ruN a/src/shaders/custom_mpv.c b/src/shaders/custom_mpv.c
+--- a/src/shaders/custom_mpv.c	2026-12-28 06:14:28
++++ b/src/shaders/custom_mpv.c	2026-12-28 06:14:57
+@@ -1153,7 +1153,7 @@
+     GLSLH("#define %.*s_raw "$" \n", PL_STR_FMT(name), id);
+     GLSLH("#define %.*s_pos "$" \n", PL_STR_FMT(name), pos);
+     GLSLH("#define %.*s_map "$"_map \n", PL_STR_FMT(name), pos);
+-    GLSLH("#define %.*s_size vec2(textureSize("$", 0)) \n", PL_STR_FMT(name), id);
++    GLSLH("#define %.*s_size pl_tex_size("$") \n", PL_STR_FMT(name), id);
+     GLSLH("#define %.*s_pt "$" \n", PL_STR_FMT(name), pt);
+ 
+     float off[2] = { ptex->rect.x0, ptex->rect.y0 };
+diff -ruN a/src/shaders/deinterlacing.c b/src/shaders/deinterlacing.c
+--- a/src/shaders/deinterlacing.c	2026-12-28 06:14:28
++++ b/src/shaders/deinterlacing.c	2026-12-28 06:14:57
+@@ -73,7 +73,7 @@
+     }
+ 
+     // Don't modify the primary field
+-    GLSL("int yh = textureSize("$", 0).y;   \n"
++    GLSL("int yh = int(pl_tex_size("$").y);   \n"
+          "int yo = int("$".y * float(yh));  \n"
+          "if (yo %% 2 == %d) {              \n"
+          "    res = GET("$", 0, 0);         \n"
+diff -ruN a/src/shaders/sampling.c b/src/shaders/sampling.c
+--- a/src/shaders/sampling.c	2026-12-28 06:14:28
++++ b/src/shaders/sampling.c	2026-12-28 06:14:57
+@@ -336,7 +336,7 @@
+     vec4 color;                                     \
+     {                                               \
+     vec2 pos = $pos;                                \
+-    vec2 size = vec2(textureSize($tex, 0));         \
++    vec2 size = pl_tex_size($tex);         \
+     vec2 frac  = fract(pos * size + vec2(0.5));     \
+     vec2 frac2 = frac * frac;                       \
+     vec2 inv   = vec2(1.0) - frac;                  \
+@@ -380,7 +380,7 @@
+     vec4 color;                                          \
+     {                                                    \
+     vec2 pos  = $pos;                                    \
+-    vec2 size = vec2(textureSize($tex, 0));              \
++    vec2 size = pl_tex_size($tex);              \
+     vec2 frac = fract(pos * size + vec2(0.5));           \
+     pos += $pt * (smoothstep(0.0, 1.0, frac) - frac);    \
+     color = ${float:scale} * textureLod($tex, pos, 0.0); \
+@@ -406,7 +406,7 @@
+     vec4 color;                                     \
+     {                                               \
+     vec2 pos  = $pos;                               \
+-    vec2 size = vec2(textureSize($tex, 0));         \
++    vec2 size = pl_tex_size($tex);         \
+     vec2 off  = -fract(pos * size + vec2(0.5));     \
+     vec2 off2 = -2.0 * off * off;                   \
+     /* compute gaussian weights */                  \
+@@ -447,7 +447,7 @@
+     vec4 color;                                          \
+     {                                                    \
+     vec2 pos = $pos;                                     \
+-    vec2 size = vec2(textureSize($tex, 0));              \
++    vec2 size = pl_tex_size($tex);              \
+     /* Round the position to the nearest pixel */        \
+     vec2 fcoord = fract(pos * size - vec2(0.5));         \
+     float rx = ${dynamic float:rx};                      \
+@@ -635,7 +635,7 @@
+          "vec4 color = vec4(0.0);                       \n"
+          "{                                             \n"
+          "vec2 pos = "$", pt = "$";                     \n"
+-         "vec2 size = vec2(textureSize("$", 0));        \n"
++         "vec2 size = pl_tex_size("$");        \n"
+          "vec2 fcoord = fract(pos * size - vec2(0.5));  \n"
+          "vec2 base = pos - pt * fcoord;                \n"
+          "vec2 center = base + pt * vec2(0.5);          \n"
+@@ -1066,7 +1066,7 @@
+     vec4 color = vec4(0.0, 0.0, 0.0, 1.0);                                      \
+     {                                                                           \
+     vec2 pos = $pos, pt = $pt;                                                  \
+-    vec2 size = vec2(textureSize($src_tex, 0));                                 \
++    vec2 size = pl_tex_size($src_tex);                                 \
+     vec2 dir = vec2(${const float:dir[pass][0]}, ${const float: dir[pass][1]}); \
+     pt *= dir;                                                                  \
+     vec2 fcoord2 = fract(pos * size - vec2(0.5));                               \
+@@ -1188,7 +1188,7 @@
+     vec2 pos = $tf * $pos + $tf_c;                          \
+     vec2 pt = $pt;                                          \
+     @if (params->bicubic) {                                 \
+-        vec2 size = vec2(textureSize($tex, 0));             \
++        vec2 size = pl_tex_size($tex);             \
+         vec2 frac  = fract(pos * size + vec2(0.5));         \
+         vec2 frac2 = frac * frac;                           \
+         vec2 inv   = vec2(1.0) - frac;                      \

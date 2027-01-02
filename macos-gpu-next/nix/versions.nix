@@ -9,8 +9,9 @@
   # mpv commit containing PR #18845 (selectable libmpv renderer, merged
   # 2026-11-22). It adds MPV_RENDER_PARAM_RENDERER and bumps the client API
   # version to 2.7. The latest tagged release (v0.42.0, 2026-11-05) predates it.
-  mpvCommit = "37d7b139af0a00027b46b2435fa7d108014c820f";
-  mpvSourceHash = "sha256-5vwu6fBV8kf+CjeJqkRcjNdN41AOx/GmwexpMLZ31ck=";
+  mpvCommit = "0cc359ce9bb3ae78426c20fdaeb5e5788f1f381b";
+  mpvVersion = "v0.42.0-324-g0cc359ce9b";
+  mpvSourceHash = "sha256-WK2lJ/r5Q3AFz1iJ1weyG+LRJSIAYzR7N3MF+9aTuMA=";
 
   # libplacebo must be >= 7.387.0 with OpenGL enabled (mpv meson.build requires
   # >= 7.387.0). Fetched directly from the pinned source hash below.
@@ -38,5 +39,5 @@
 
   # Bundle/version used when packaging the produced XCFrameworks.
   bundleBaseName = "libmpv-xcframeworks";
-  bundleVersion = "0.8.6-gpu-next";
+  bundleVersion = "v0.42.0-324-g0cc359ce9b-gpu-next";
 }

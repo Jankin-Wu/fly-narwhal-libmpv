@@ -1,0 +1,23 @@
+--- a/video/out/gpu_next/video.c
++++ b/video/out/gpu_next/video.c
+@@ -926,7 +926,13 @@
+             data[n].pixels = NULL;
+         }
+         // Keep the image alive until it's fully read.
+-        if (gpu->limits.callbacks) {
++        // Apple OpenGL can return zero-filled planes for asynchronous PBO uploads.
++#ifdef __APPLE__
++        const bool async_upload = gpu->limits.callbacks && buf;
++#else
++        const bool async_upload = gpu->limits.callbacks;
++#endif
++        if (async_upload) {
+             data[n].callback = talloc_free;
+             data[n].priv = mp_image_new_ref(mpi);
+         }
+@@ -939,4 +945,4 @@
+         // Without async callback support, we have to poll...
+-        if (!gpu->limits.callbacks && data[n].buf)
++        if (!async_upload && data[n].buf)
+             while (pl_buf_poll(gpu, data[n].buf, UINT64_MAX));
+     }
